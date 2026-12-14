@@ -4,7 +4,12 @@
 // The repository courses are created from. A fork of bedel can point its own
 // page at itself with ?template=owner/repo.
 export const TEMPLATE = new URLSearchParams(location.search).get("template") || "ajccosta/bedel";
-const API = "https://api.github.com";
+// Run locally by scripts/dev_server.py with ?dev, the page talks to GitHub
+// through that server, which signs requests with your own gh login: no token
+// is pasted, and DEV_TOKEN only stands in for one.
+export const DEV = new URLSearchParams(location.search).has("dev") && ["localhost", "127.0.0.1"].includes(location.hostname);
+export const DEV_TOKEN = "github_pat_dev";
+const API = DEV ? "/gh" : "https://api.github.com";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,6 +38,15 @@ export async function gh(token, method, path, body) {
     throw new GitHubError(r.status, msg);
   }
   return data;
+}
+
+// A file's bytes, for what isn't text (a PDF): the contents API, asked for raw.
+export async function ghRaw(token, path) {
+  const headers = { Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(API + path, { headers });
+  if (!r.ok) throw new GitHubError(r.status, `HTTP ${r.status}`);
+  return r.arrayBuffer();
 }
 
 export async function exists(token, path) {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- This page may load files from its own site and talk to api.github.com, and
      nothing else: your browser enforces that, whatever the scripts try. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; frame-src blob:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Course — bedel</title>
 <meta name="description" content="Run a course set up with bedel: registrations, assignments, deadlines, roster.">
@@ -52,6 +52,7 @@
         <a href="#" data-view="overview">Overview</a>
         <a href="#assignments" data-view="assignments">Assignments</a>
         <a href="#mine" data-view="mine" class="student-only">My group</a>
+        <a href="#evaluate" data-view="evaluate" class="teacher-only">Evaluate</a>
       </nav>
     </header>
 
@@ -144,6 +145,21 @@
       </div>
 
     </section>
+    </div>
+
+    <div data-view-panel="evaluate" hidden>
+      <h2>Evaluate</h2>
+      <p class="sub" id="evalSignedOut">Sign in under <a href="#changes">Make changes</a> first: this page reads and writes the staff's private <code>evaluation</code> repository.</p>
+      <div id="evalApp" hidden>
+        <div class="row">
+          <label>Project <select id="evalAsg"></select></label>
+          <button class="btn small" id="evalReload" type="button">Reload</button>
+          <label class="check" title="Show Claude's findings in every group without recording it, and reload every minute"><input type="checkbox" id="evalDebugAI"> Debugging: show Claude's findings</label>
+          <span class="status" id="evalStatus"></span>
+        </div>
+        <div class="tabs" role="tablist" id="evalTabs"></div>
+        <div id="evalBody"></div>
+      </div>
     </div>
 
     <div data-view-panel="mine" hidden>
@@ -299,7 +315,7 @@
 
 <footer>
   <div class="wrap">
-    <p>bedel is free: read it, change it, run it. <a data-template="" data-label href="https://github.com/ajccosta/bedel">github.com/ajccosta/bedel</a> ·
+    <p>bedel is free under the MIT License: read it, change it, run it. <a data-template="" data-label href="https://github.com/ajccosta/bedel">github.com/ajccosta/bedel</a> ·
       <a data-template="/blob/main/scripts/README.md" href="https://github.com/ajccosta/bedel/blob/main/scripts/README.md">Staff guide</a> ·
       <a data-template="/tree/main/web" href="https://github.com/ajccosta/bedel/tree/main/web">This page's code</a></p>
     <p><em>Bedel</em> is Portuguese for the university porter who keeps the rooms and the timetable: he lets you in, and locks the door when time is up.</p>

@@ -16,18 +16,22 @@ to reuse it.
 
 In order, so that a run that stops halfway leaves nothing a re-run can't finish:
   1. each group's <group>-OLD repository becomes <group>-NEW (and OLD-template,
-     if the assignment uses the default template name);
+     if the assignment uses the default template name), and the issue that
+     announced OLD there is edited to name NEW and its URL;
   2. the push archive's pushes/OLD/ moves to pushes/NEW/, with its report and
      the records the deadlines and the archive keep per repository, in one commit;
   3. assignments/OLD.json becomes assignments/NEW.json, in one commit.
 
 Commit history, issues, commit statuses, tags, team access and locks all belong
-to the repository and come along unchanged. Nothing is posted to the groups and
-nobody is emailed. Renaming back is the same command the other way round.
+to the repository and come along unchanged. The announcement is the exception:
+its text names the repository, and left alone it would tell students to push to
+<group>-OLD, which stops redirecting here as soon as a later assignment takes
+that name. Editing an issue posts nothing, so nobody is emailed. Renaming back is the same command the other way round.
 """
 import argparse
 import json
 import os
+import re
 import sys
 
 from deadlines import RECORDS
@@ -64,6 +68,39 @@ def rename_repo(gh, org, old, new, apply):
         return "would rename"
     gh.patch(f"/repos/{org}/{old}", {"name": new})
     return "renamed"
+
+
+def reword(text, old, new, old_repo, new_repo):
+    """`text` with the repository and the assignment called by their new names.
+
+    The repository first, since its name contains the assignment's; then OLD
+    wherever it stands as a whole name, so project_1 never touches project_10.
+    """
+    text = text.replace(old_repo, new_repo)
+    return re.sub(rf"(?<![\w-]){re.escape(old)}(?![\w-])", new, text)
+
+
+def reword_announcement(gh, org, repo, old, new, old_repo, apply):
+    """Edit the issue new_assignment.py posted for OLD in `repo` to name NEW.
+    'reworded', 'would reword', or None if there is none left to edit."""
+    marker = f"<!-- registration-bot:assignment:{old} -->"
+    try:
+        issues = list(gh.paginate(f"/repos/{org}/{repo}/issues?state=all"))
+    except GitHubError as e:
+        if e.status in (404, 410):
+            return None
+        raise
+    found = None
+    for i in issues:
+        if marker not in (i.get("body") or "") or i.get("pull_request"):
+            continue
+        found = "would reword"
+        if apply:
+            gh.patch(f"/repos/{org}/{repo}/issues/{i['number']}",
+                     {"title": reword(i["title"], old, new, old_repo, repo),
+                      "body": reword(i["body"], old, new, old_repo, repo)})
+            found = "reworded"
+    return found
 
 
 def rekey(text, old, new):
@@ -159,7 +196,7 @@ def main():
     print(f"{'Renaming' if args.yes else 'Would rename'} {args.old} to {args.new} "
           f"for {len(groups)} group(s) in {org}.")
 
-    counts = {}
+    counts, issues = {}, {}
     pairs = [(repo_name(g["name"], args.old), repo_name(g["name"], args.new)) for g in groups]
     if not definition.get("own_work") and not definition.get("template"):
         # The default template name follows the assignment; a named one is left alone.
@@ -169,7 +206,14 @@ def main():
         counts[state] = counts.get(state, 0) + 1
         if state != "done":
             print(f"  {state:<13} {old} -> {new}")
+        if state in ("renamed", "done") or (state == "would rename" and not args.yes):
+            # Before --yes the repo still has its old name; the redirect finds it.
+            issue = reword_announcement(gh, org, new, args.old, args.new, old, args.yes)
+            if issue:
+                issues[issue] = issues.get(issue, 0) + 1
     print("  repositories: " + ", ".join(f"{n} {s}" for s, n in sorted(counts.items())))
+    if issues:
+        print("  announcements: " + ", ".join(f"{n} {s}" for s, n in sorted(issues.items())))
 
     n = move_archive(gh, org, args.log_repo, args.old, args.new, args.yes)
     print(f"  push archive: {n} file(s) {'moved' if args.yes else 'to move'} "
@@ -183,7 +227,8 @@ def main():
     if not args.yes:
         print("\nNothing changed. Run again with --yes to do it.")
     else:
-        print(f"\nDone. Students' clones keep working through the redirect; nobody was emailed.\n"
+        print(f"\nDone. Students' clones keep working through the redirect, and the announcements "
+              f"name the new repositories; nobody was emailed.\n"
               f"Run `git pull` in your checkout to pick up assignments/{args.new}.json.")
 
 

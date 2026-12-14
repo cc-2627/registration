@@ -16,7 +16,7 @@ export const BOT_PERMISSIONS = {
 // For running a course from its page: assignments, the course, the roster.
 export const COURSE_PERMISSIONS = {
   administration: "write", contents: "write", secrets: "write", actions: "write", workflows: "write",
-  members: "read",
+  members: "read", issues: "read",
 };
 
 export function tokenUrl(org, name, description, days, permissions) {

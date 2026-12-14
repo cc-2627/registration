@@ -922,6 +922,40 @@ do and stops. Once it has published, the *Course files* workflow runs again and 
 page from the students' page, `.github/README.md`, so students and staff can find it. Any course can also be opened from bedel's own copy:
 `https://ajccosta.github.io/bedel/manage.html?repo=ORG/registration`.
 
+## Evaluating
+
+The course's page has an **Evaluate** view for teachers (`manage.html#evaluate`): for each
+assignment, every group's work, item by item of what the statement asks, with Claude's
+findings to check, the students' own answers, and a place for the staff's verdicts, tags
+and comments. Nothing on it grades by itself, and Claude's opinion of a group stays hidden
+from each teacher until they ask for it, after judging the group's items.
+
+It reads and writes a private repository of the course's organization named `evaluation`
+(`EVAL_REPO` in `web/js/evaldata.js`). [`evaluation/`](../evaluation/) here is its
+template: copy that folder into the new repository. Its `README.md` is the file format
+(one checklist per assignment, one file per group); its `AI.md` is what Claude does there
+and how, which you run from a Claude Code session in a clone of that repository:
+
+1. **The checklist.** `<assignment>/checklist.json`: every item the statement asks, with
+   the page and words it comes from, and what the group started from (`base`).
+2. **Findings for each group** (AI.md tasks 1 and 2): where each item is in their code
+   or report, and an opinion on how much of each part AI wrote, with the question that
+   would settle it.
+3. **Closeness to other groups.** `scripts/compare_groups.py` runs
+   [JPlag](https://github.com/jplag/JPlag) over every group's code, handouts removed,
+   and writes to each group's file how close its code is to the others' (and to AI-written
+   solutions, if `reference/` has any), side by side on the page. Comments and report
+   sentences another group has word for word are marked as copied.
+   `scripts/report_chars.py` counts, in a report PDF, the characters people rarely type.
+4. **What the students say they did.** `scripts/eval_form.py` puts an issue form in each
+   group's repository asking, item by item, whether they did it; the page reads the
+   answers live.
+5. **Consistency** (AI.md task 3), once the staff have evaluated: where their own
+   verdicts or tags disagree with each other or with the statement.
+
+To try the page on your own machine, signed in with your `gh` login instead of a token:
+`python3 scripts/dev_server.py ORG/registration`.
+
 ## Getting bedel's updates
 
 A course started from a clone has bedel as its `upstream` remote:

@@ -2,7 +2,7 @@
 // made with a token from an owner of the course's organization.
 import { $, setStatus, logger, runButton } from "./dom.js";
 import { initPage } from "./page.js";
-import { gh, GitHubError } from "./github.js";
+import { gh, GitHubError, DEV, DEV_TOKEN } from "./github.js";
 import { COURSE_PERMISSIONS, BOT_PERMISSIONS, tokenUrl, checkToken } from "./tokens.js";
 import { initCourseForm, readCourse, fillCourse } from "./course.js";
 import { initStudentInputs } from "./students.js";
@@ -12,6 +12,7 @@ import { renderAssignments, stateOf, forgetGroups, keepLog } from "./asgpage.js"
 import { loadMine, renderMine, studentTokenUrl } from "./student.js";
 import { ctx, session, students } from "./state.js";
 import * as ops from "./ops.js";
+import { openEvaluate } from "./evaluate.js";
 
 const REPO_RE = /^[A-Za-z0-9-]+\/[\w.-]+$/;
 let course = null;
@@ -236,7 +237,7 @@ async function signIn(saved = false) {
 // Two pages in one, Overview and Assignments, so a token checked on one is
 // there on the other: it lives only in this tab's memory.
 function showView() {
-  const views = role() === "student" ? ["assignments", "mine"] : ["assignments"];
+  const views = role() === "student" ? ["assignments", "mine"] : ["assignments", "evaluate"];
   const asked = location.hash.slice(1);
   const view = views.includes(asked) ? asked : "overview";
   for (const p of document.querySelectorAll("[data-view-panel]")) p.hidden = p.dataset.viewPanel !== view;
@@ -245,7 +246,8 @@ function showView() {
   }
   // Signing in happens under Make changes; once signed in, that section holds
   // the course's settings, which belong to the overview.
-  $("changes").hidden = view === "assignments" && !!ctx.login;
+  $("changes").hidden = (view === "assignments" || view === "evaluate") && !!ctx.login;
+  if (view === "evaluate") openEvaluate();
 }
 
 function showTab(name) {
@@ -299,6 +301,10 @@ function setRole(r) {
 
 // Signs in with a remembered key, once the page knows who's looking.
 async function resume() {
+  if (DEV && role() === "teacher" && !ctx.login) {
+    $("courseToken").value = DEV_TOKEN;
+    return signIn();
+  }
   const who = role();
   const saved = who && savedKey(who);
   if (!saved) return;
@@ -340,7 +346,7 @@ initAssignmentForm();
 
 $("pickGo").onclick = () => {
   const r = $("pickRepo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
-  if (REPO_RE.test(r)) location.search = `?repo=${r}`;
+  if (REPO_RE.test(r)) location.search = `?repo=${r}${DEV ? "&dev" : ""}`;
 };
 $("pickRepo").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pickGo").click(); });
 $("copyLink").onclick = async () => {
@@ -379,7 +385,7 @@ else {
   $("course").hidden = false;
   let remembered = null;
   try { remembered = localStorage.getItem("bedel-role"); } catch {}
-  setRole(["student", "teacher"].includes(remembered) ? remembered : null);
+  setRole(DEV ? "teacher" : ["student", "teacher"].includes(remembered) ? remembered : null);
   await refresh();
   await resume();
 }

@@ -99,10 +99,14 @@
     <div class="grid plain">
       <div class="card"><h3>Groups register themselves</h3><p>Students fill in a form with their student numbers and GitHub usernames. bedel checks every number against your roster, waits for each member to confirm, then creates their team and invites them.</p></div>
       <div class="card"><h3>A repository per group, per assignment</h3><p>Release an assignment and every group gets a private repository with your starting files, plus an issue that emails them. Groups that register later get theirs automatically.</p></div>
-      <div class="card"><h3>Deadlines enforced to the minute</h3><p>Work pushed after the soft deadline counts but is marked late. At the hard deadline, the repositories become read-only. Soft deadlines can follow each class's own weekly session.</p></div>
-      <div class="card"><h3>Work carries over</h3><p>An assignment can start from each group's previous one, with the full history and the new starting files committed on top.</p></div>
-      <div class="card"><h3>Evidence students can't rewrite</h3><p>Every push is archived to a private repository, so a force-push can't hide when something happened. Reports show who pushed what, before which deadline.</p></div>
-      <div class="card"><h3>Your students' data stays with you</h3><p>Only student numbers ever reach GitHub, stored as encrypted secrets. Names, emails and the rest of your lists never leave your computer.</p></div>
+      <div class="card"><h3>Deadlines enforced to the minute</h3><p>Work pushed after the soft deadline counts but is marked late. At the hard deadline, the repositories become read-only. Soft deadlines can follow each class's own weekly session, or end at a time of day you pick. Move a deadline later and locked repositories open again.</p></div>
+      <div class="card"><h3>Work carries over</h3><p>An assignment can start from each group's previous one, with the full history and the new starting files committed on top. Or groups bring work they started elsewhere: their repository starts empty, with the commands to push every branch and commit into it.</p></div>
+      <div class="card"><h3>Evidence students can't rewrite</h3><p>Every push is archived to a private repository, so a force-push can't hide when something happened. Lateness is judged by when GitHub first received each commit, never by the dates students' computers write. Reports show who pushed what, before which deadline.</p></div>
+      <div class="card"><h3>Your students' data stays with you</h3><p>Only student numbers ever reach GitHub, stored as encrypted secrets. Names, emails and the rest of your lists never leave your computer, and group names and verdicts stay out of the public Actions logs.</p></div>
+      <div class="card"><h3>See how each group's work is going</h3><p>Per assignment, a sortable table of every group: commits per day against the deadlines, quiet spells, work after the soft deadline, the share done in the last two days and each member's share. Totals per class, and a CSV to download.</p></div>
+      <div class="card"><h3>A page for students too</h3><p>The course page asks who's looking. Students see the assignments, register their group, and follow their own group's repositories: commits by member, the last push and whether it counted as late. Their key reaches only their own group.</p></div>
+      <div class="card"><h3>A grace period nobody sees</h3><p>Set a few minutes of slack, kept as a secret: work arriving that late still counts as on time, while students only ever see the real deadline.</p></div>
+      <div class="card"><h3>Rename without breaking anything</h3><p>Rename an assignment from its card. Every group's repository, archive and report moves with it, and the old addresses redirect, so students' clones keep working. bedel also finds work pushed to an earlier assignment by mistake.</p></div>
     </div>
   </div>
 </section>
@@ -144,9 +148,9 @@
     <div class="grid plain">
       <div class="card"><h3>The organization comes first</h3><p>You create the course's organization on GitHub before any token. Each token is then made for that organization alone, and fine-grained tokens can't reach past their one owner. Your own repositories and other organizations stay out of reach.</p></div>
       <div class="card"><h3>Checked before it's used</h3><p>The setup refuses classic tokens, which reach everything you can. It also proves each token belongs to the course's organization before doing anything with it.</p></div>
-      <div class="card"><h3>Sent only to GitHub</h3><p>There's no bedel server. The page's Content-Security-Policy lets it connect only to <code>api.github.com</code>, and your browser enforces that. Tokens stay in the tab's memory and are never saved.</p></div>
+      <div class="card"><h3>Sent only to GitHub</h3><p>There's no bedel server. The page's Content-Security-Policy lets it connect only to <code>api.github.com</code>, and your browser enforces that. During setup, tokens stay in the tab's memory and are never saved.</p></div>
       <div class="card"><h3>Short-lived, or sealed</h3><p>The setup token lasts 7 days, and you can delete it as soon as you're done. The bot's token is encrypted in your browser and stored as a secret that only your course's workflows can read.</p></div>
-      <div class="card"><h3>Then, your course's own page</h3><p>Setup publishes a page from your course's own repository. You run the course from there: releasing assignments, changing deadlines, updating the roster, and seeing who's registered. The code it runs is your copy, which changes only when you pull bedel's updates.</p></div>
+      <div class="card"><h3>Then, your course's own page</h3><p>Setup publishes a page from your course's own repository. You run the course from there: releasing, renaming and re-dating assignments, updating the roster, and seeing who's registered and how each group is doing. Students get their own view of it. You can let the page remember your token in that browser, if you choose to. The code it runs is your copy, which changes only when you pull bedel's updates.</p></div>
       <div class="card"><h3>Or no browser at all</h3><p>Clone bedel and run <code>./scripts/setup.sh</code>. It does the same with your <code>gh</code> login, and the same scripts release assignments.</p></div>
     </div>
     <div class="cta center">
@@ -157,7 +161,7 @@
 
 <footer>
   <div class="wrap">
-    <p>bedel is free: read it, change it, run it. <a data-template="" data-label href="https://github.com/ajccosta/bedel">github.com/ajccosta/bedel</a> ·
+    <p>bedel is free under the MIT License: read it, change it, run it. <a data-template="" data-label href="https://github.com/ajccosta/bedel">github.com/ajccosta/bedel</a> ·
       <a data-template="/blob/main/scripts/README.md" href="https://github.com/ajccosta/bedel/blob/main/scripts/README.md">Staff guide</a> ·
       <a data-template="/tree/main/web" href="https://github.com/ajccosta/bedel/tree/main/web">This page's code</a></p>
     <p><em>Bedel</em> is Portuguese for the university porter who keeps the rooms and the timetable: he lets you in, and locks the door when time is up.</p>
