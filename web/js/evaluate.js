@@ -347,6 +347,15 @@ const SIGNS = [
   { has: "commit", show: (g, s) => h("p", h("a", { href: `https://github.com/${ctx.org}/${g.data.repo}/commit/${s.commit}`, target: "_blank", rel: "noopener" },
     h("code", s.commit.slice(0, 7))), s.note ? ` — ${s.note}` : "") },
 ];
+// A piece of theirs over the other group's (a comment's line in both repositories), or null.
+const pair = (g, s) => s.other && h("div.eval-pair", pointer(g.data, s, true),
+  h("p.hint", `${s.other.group}:`), pointer(s.other, s.other, true, false));
+// A <details> whose content is made (and fetched) the first time it opens.
+function lazy(label, make) {
+  const det = h("details", h("summary", label));
+  det.addEventListener("toggle", () => { if (det.open && det.children.length === 1) det.append(...make()); });
+  return det;
+}
 const usagePill = ({ levels }, a) => {
   const v = levels[a?.level] || { label: a?.level || "—", kind: "" };
   return pill(v.label, v.kind);
@@ -493,7 +502,9 @@ function usageView(g) {
       return h("div.eval-usage-aspect", h("p", h("strong", asp.label), " ", usagePill(asp, a), a.confidence ? h("span.hint", ` ${a.confidence} confidence`) : null),
         gist(a) ? h("p", gist(a)) : null,
         a.reasons?.length || signs.length ? h("details", h("summary", "Show details"),
-          h("ul", (a.reasons || []).map((r) => h("li", withWhy(g, r, a.alike, asp.id)))),
+          h("ul", (a.reasons || []).map((r, i) => h("li", withWhy(g, r, a.alike, asp.id),
+            // The pieces behind a reason (copied comments, report sentences), each with the other group's.
+            a.evidence?.[i]?.length ? lazy(`Show them side by side (${a.evidence[i].length})`, () => a.evidence[i].map((s) => pair(g, s) || sign(s))) : null))),
           signs.length ? h("details", h("summary", `Evidence (${signs.length})`), signs.map(sign)) : null) : null);
     }),
     questionsView(E.USAGE_ASPECTS.filter(({ id }) => u[id]?.ask).map(({ id, label }) => [label, u[id].ask])));

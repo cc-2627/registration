@@ -653,7 +653,7 @@ def usage(peers, evalroot, parts, part, group, commits, refs, against, known):
     other side's make it unusually close whatever its rank; a piece of TEXTS
     the other side has too, word for word or reworded, makes it copied.
     `commits` is {part: {group: {repo, commit}}}."""
-    reasons, signs, best, said, flagged, copied, asked, hints, late, alike = [], [], 1.0, {}, False, {}, [], [], [], {}
+    reasons, signs, best, said, flagged, copied, asked, hints, late, alike, shown = [], [], 1.0, {}, False, {}, [], [], [], {}, {}
     here = commits[part]
     for lang in LANGS:
         got = pairs(peers, part, lang, refs, against["among"])
@@ -705,13 +705,17 @@ def usage(peers, evalroot, parts, part, group, commits, refs, against, known):
                 (copied if bad else alike).setdefault(kind["id"], []).append(m)
                 if bad and sum(k["group"] == b for k in copied[kind["id"]]) <= SHOWN // 2:
                     signs.insert(0, kind["sign"](b, m, commits[m["other"]["part"]][b]))
+    # Every piece behind a Copied or Worded alike reason, as signs, so the page shows them under it.
+    pieces = lambda kind, ks: [kind["sign"](m["group"], m, commits[m["other"]["part"]][m["group"]]) for m in ks][:KEPT]
     for kind in TEXTS:
         if ks := copied.get(kind["id"]):
-            reasons.insert(0, f"Copied: {told(kind, ks)}.")
+            reasons.insert(0, r := f"Copied: {told(kind, ks)}.")
+            shown[r] = pieces(kind, ks)
             asked += [kind["ask"](m) for m in sorted(dict(((m["path"], m["at"]), m) for m in ks).values(),
                                                      key=lambda m: -sum((k["path"], k["at"]) == (m["path"], m["at"]) for k in ks))]
         if ks := alike.get(kind["id"]):
-            hints.append(f"Worded alike: {told(kind, ks, 2, 3)}. The same AI tool words things the same way.")
+            hints.append(r := f"Worded alike: {told(kind, ks, 2, 3)}. The same AI tool words things the same way.")
+            shown[r] = pieces(kind, ks)
             late += [kind["sign"](m["group"], m, commits[m["other"]["part"]][m["group"]]) for m in ks[:SHOWN // 2]]
     reasons += hints
     if not reasons:
@@ -721,6 +725,8 @@ def usage(peers, evalroot, parts, part, group, commits, refs, against, known):
            "alike": {b: {"why": " ".join(f"{name}: {t}" if len(ts) > 1 else t for name, t, _ in ts), **here[b],
                          "matches": [{k: m[k] for k in ("path", "start", "end", "tokens", "other")} for _, _, ms in ts for m in ms][:KEPT]}
                      for b, ts in said.items()}}
+    if shown:
+        out["evidence"] = [shown.get(r, []) for r in reasons]   # one list per reason
     n = len({m["group"] for ks in copied.values() for m in ks})
     texts = " and ".join(f"{kind['noun']}s" for kind in TEXTS if copied.get(kind["id"]))
     out["summary"] = {"copied": f"{texts[0].upper() + texts[1:]} the same word for word as in {n} {against['other'].format('s' * (n != 1))}." if texts else "",
