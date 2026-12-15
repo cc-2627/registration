@@ -66,7 +66,10 @@ export const AI_SHORTFALL = new Set(["partial", "missing"]);     // a finding th
 // `io` is {get(path) -> {data, sha} | null, put(path, data, sha, message) -> sha}.
 // The page gives one that talks to GitHub; tests give one over a Map.
 
-export function githubIO(gh, token, org, repo = EVAL_REPO) {
+// One listing of the repository (its tree: every file's blob sha) per refresh(),
+// and a file's contents fetched only when its sha is new: `kept(key, make)` keeps
+// blobs across visits (store.js); without it they are kept until the page closes.
+export function githubIO(gh, token, org, repo = EVAL_REPO, kept = (key, make) => make()) {
   const dec = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
   const enc = (text) => {
     const bytes = new TextEncoder().encode(text);
@@ -74,22 +77,43 @@ export function githubIO(gh, token, org, repo = EVAL_REPO) {
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(s);
   };
+  let tree = null;   // Promise of {path: sha}
+  const files = () => tree ||= gh(token, "GET", `/repos/${org}/${repo}/git/trees/HEAD?recursive=1`)
+    .then((t) => new Map(t.tree.filter((x) => x.type === "blob").map((x) => [x.path, x.sha])),
+      (e) => { tree = null; if (e.status === 404 || e.status === 409) return new Map(); throw e; });   // 409: no commit yet
+  const blobs = new Map();
+  const blob = (sha) => {
+    if (!blobs.has(sha)) blobs.set(sha, kept(`blob:${org}/${repo}:${sha}`,
+      () => gh(token, "GET", `/repos/${org}/${repo}/git/blobs/${sha}`).then((b) => dec(b.content))));
+    return blobs.get(sha);
+  };
   return {
+    // Forget the listing, so the next call sees what others committed since.
+    refresh() { tree = null; },
     async list(path) {
-      try { return await gh(token, "GET", `/repos/${org}/${repo}/contents/${path}`); }
-      catch (e) { if (e.status === 404) return []; throw e; }
+      const pre = path ? path.replace(/\/?$/, "/") : "", out = new Map();
+      for (const p of (await files()).keys()) {
+        if (!p.startsWith(pre)) continue;
+        const [name, ...more] = p.slice(pre.length).split("/");
+        out.set(name, { name, path: pre + name, type: more.length ? "dir" : "file" });
+      }
+      return [...out.values()];
     },
     async get(path) {
-      try {
-        const f = await gh(token, "GET", `/repos/${org}/${repo}/contents/${path}`);
-        return { data: JSON.parse(dec(f.content)), sha: f.sha };
-      } catch (e) { if (e.status === 404) return null; throw e; }
+      const sha = (await files()).get(path);
+      return sha ? { data: JSON.parse(await blob(sha)), sha } : null;
     },
     async put(path, data, sha, message) {
-      const r = await gh(token, "PUT", `/repos/${org}/${repo}/contents/${path}`, {
-        message, content: enc(JSON.stringify(data, null, 1) + "\n"), ...(sha ? { sha } : {}),
-      });
-      return r.content.sha;
+      try {
+        const r = await gh(token, "PUT", `/repos/${org}/${repo}/contents/${path}`, {
+          message, content: enc(JSON.stringify(data, null, 1) + "\n"), ...(sha ? { sha } : {}),
+        });
+        (await files()).set(path, r.content.sha);
+        return r.content.sha;
+      } catch (e) {
+        if (e.status === 409 || e.status === 422) tree = null;   // someone else changed it: list again
+        throw e;
+      }
     },
   };
 }

@@ -292,6 +292,19 @@ table.progress td { white-space: nowrap; }
 
 /* Evaluate */
 .eval-item { margin: .8rem 0; }
+/* A card folded to its head (fold() in evaluate.js): the head reads as the card's title. */
+details.fold { margin-top: .8rem; }
+details.fold > summary { color: inherit; font-size: inherit; }
+details.fold[open] > summary { margin-bottom: .5rem; }
+/* A piece beside the other group's (pair() in evaluate.js): two columns, one over the other on a phone. */
+.eval-pair { margin: .4rem 0 .9rem; }
+.eval-pair-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.eval-pair-cols > div { min-width: 0; }
+.eval-pair-cols pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0; }
+.eval-mark { background: color-mix(in srgb, var(--warn, #d90) 25%, transparent); }
+@media (max-width: 760px) { .eval-pair-cols { grid-template-columns: 1fr; } }
+/* A report that isn't a PDF, shown as text (otherReport()). */
+.eval-report-text { max-height: 80vh; overflow: auto; white-space: pre-wrap; margin: 0; }
 .eval-item blockquote { margin: .3rem 0 .5rem; }
 .eval-ai { border-left: 3px solid var(--accent); padding-left: .7rem; margin: .5rem 0; }
 .eval-pointers { margin: .2rem 0; padding-left: 1.2rem; }
@@ -310,6 +323,8 @@ label.inline { display: inline; }
 .eval-flags li.ok { border-color: var(--ok); opacity: .75; }
 .eval-report { display: grid; grid-template-columns: minmax(0, 3fr) minmax(14rem, 1fr); gap: .8rem; margin-top: .5rem; }
 .eval-pdf iframe { width: 100%; height: 80vh; border: 1px solid var(--line); }
+.pdfq-doc { height: 80vh; overflow: auto; border: 1px solid var(--line); padding: 12px; background: var(--line); }
+.pdfq-slot { margin: 0 auto 12px; background: #fff; }
 .eval-notes-col { display: flex; flex-direction: column; gap: .4rem; }
 .eval-notes { width: 100%; min-height: 60vh; font: inherit; }
 .eval-evidence { margin: .4rem 0; }

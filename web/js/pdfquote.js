@@ -68,6 +68,48 @@ function boxes(m, viewport, items, idx, spans) {
   });
 }
 
+// A page drawn `width` pixels wide: {sheet (the element), viewport}.
+async function drawPage(page, width) {
+  const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(viewport.width * dpr);
+  canvas.height = Math.floor(viewport.height * dpr);
+  canvas.style.width = `${viewport.width}px`;
+  canvas.style.height = `${viewport.height}px`;
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0] }).promise;
+  const sheet = document.createElement("div");
+  sheet.className = "pdfq-sheet";
+  sheet.style.height = `${viewport.height}px`;
+  sheet.append(canvas);
+  return { sheet, viewport };
+}
+
+// The whole document drawn into `el`, page after page, each one's place kept
+// from the start so the scroll doesn't jump: the browser's own PDF viewer isn't
+// used, as some browsers block it in a page that limits what it may load
+// (Chrome's runs as an extension's frame).
+export async function showDoc(el, doc) {
+  const width = (el.clientWidth || 700) - 24;
+  const first = (await doc.getPage(1)).getViewport({ scale: 1 });
+  const slots = Array.from({ length: doc.numPages }, () => {
+    const slot = document.createElement("div");
+    slot.className = "pdfq-slot";
+    slot.style.height = `${(width * first.height) / first.width}px`;
+    return slot;
+  });
+  const box = document.createElement("div");
+  box.className = "pdfq-doc";
+  box.append(...slots);
+  el.replaceChildren(box);
+  for (const [i, slot] of slots.entries()) {
+    if (!box.isConnected) return;   // the view was redrawn: this one is gone
+    const { sheet } = await drawPage(await doc.getPage(i + 1), width);
+    slot.style.height = "";
+    slot.replaceChildren(sheet);
+  }
+}
+
 // Draw the page with the quote into `el`. Looks on the stated page first, then
 // its neighbours, then the rest, as page numbers in findings can be off.
 // Returns {page, found}; when the words aren't found anywhere, it's the stated
@@ -85,20 +127,7 @@ export async function showQuote(el, doc, pageNo, quote) {
   }
   const page = hit?.page || await doc.getPage(Math.min(Math.max(pageNo, 1), doc.numPages));
 
-  const width = el.clientWidth || 700;
-  const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
-  const dpr = window.devicePixelRatio || 1;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width * dpr);
-  canvas.height = Math.floor(viewport.height * dpr);
-  canvas.style.width = `${viewport.width}px`;
-  canvas.style.height = `${viewport.height}px`;
-  await page.render({ canvasContext: canvas.getContext("2d"), viewport, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0] }).promise;
-
-  const sheet = document.createElement("div");
-  sheet.className = "pdfq-sheet";
-  sheet.style.height = `${viewport.height}px`;
-  sheet.append(canvas);
+  const { sheet, viewport } = await drawPage(page, el.clientWidth || 700);
   const marks = hit ? boxes(m, viewport, hit.items, hit.idx, hit.spans) : [];
   for (const b of marks) {
     const mark = document.createElement("div");
