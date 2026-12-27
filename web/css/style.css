@@ -92,7 +92,7 @@ h2 { font-size: 1.75rem; letter-spacing: -.01em; margin: 0 0 8px; }
 table.compare { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .compare th, .compare td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .compare thead th { font-size: .9rem; color: var(--text); }
-.compare tr:last-child td { border-bottom: 0; }
+.compare tr:last-child td { }
 .compare td:first-child { font-weight: 600; width: 20%; }
 .compare:not(.plain) th:nth-child(2) { color: var(--accent); }
 .compare .gone { color: var(--muted); opacity: .75; }
@@ -374,3 +374,58 @@ label.inline { display: inline; }
 .eval-pre { white-space: pre-wrap; margin: 0 0 .4rem; }
 .eval-usage-sum.short { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
 .eval-usage-sum.short .pill { font-size: .72rem; padding: 1px 7px; }
+/* Answer sheets: each row of a scanned sheet beside its cut-out, at one scale. */
+.sheet-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 .75rem; }
+.sheet-chips .btn[aria-pressed="true"], .sheet-letters .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sheet-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) minmax(14rem, 22rem); gap: .8rem; align-items: center; padding: .35rem 0 .35rem .5rem; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.sheet-row.head { border-top: 0; padding-block: 0; }
+.sheet-row.doubt { border-left-color: var(--warn); }
+.sheet-row.bad { border-left-color: var(--bad); }
+.sheet-outside { color: var(--bad); font-weight: 600; }
+.sheet-note { margin: 0 0 .75rem; border-left: 3px solid var(--warn); }
+.sheet-check { margin: 0 0 .75rem; }
+.sheet-check ul { columns: 14rem; margin: .2rem 0 .8rem; }
+.sheet-whole { position: relative; max-width: 70rem; margin: 0 auto; background: #fff; }
+.sheet-whole img { display: block; width: 100%; }
+.sheet-mark { position: absolute; outline: 3px solid var(--accent); outline-offset: 2px; }
+.dialog-head { position: sticky; top: -1rem; background: var(--bg); padding: .5rem 0; z-index: 1; }
+.sheet-crop { display: block; padding: 0; border: 0; border-radius: 0; cursor: zoom-in; position: relative; overflow: hidden; background: #fff; outline: 1px solid var(--line); }   /* outline, not border: the % offsets of the image need the box to be exactly the crop */
+.sheet-crop img { position: absolute; max-width: none; }
+.sheet-focus { position: absolute; box-shadow: 0 0 0 100vmax rgb(255 255 255 / .5); }   /* dims what is around the row */
+.sheet-edit { display: flex; flex-direction: column; gap: 4px; }
+.sheet-letters { display: inline-flex; gap: 4px; }
+.sheet-written { overflow-wrap: anywhere; }
+.sheet-number { font: 1.1rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .15em; width: 8ch; }
+.sheet-divider { margin: .8rem 0 .2rem; }
+@media (max-width: 800px) { .sheet-row { grid-template-columns: 1fr; } }
+/* Answer keys: each group's expected answers to a test, with the evidence inline. */
+.key-flag { background: #c4001a; color: #fff; border-radius: 8px; padding: .7rem .9rem; margin: 0 0 .75rem; }   /* the same in both themes: it must stand out */
+.key-flag .sheet-chips { margin: .5rem 0 0; }
+.key-list { margin: .75rem 0; max-height: 18rem; overflow-y: auto; }
+.key-line { display: grid; grid-template-columns: 2.6rem 1fr; align-items: baseline; }
+.key-line .sheet-chips { margin-bottom: .4rem; }
+.key-views .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.key-options { list-style: none; padding: 0; }
+.key-options li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; gap: .5rem; padding: .25rem .5rem; border-left: 3px solid transparent; }
+.key-options li.on { border-left-color: var(--accent); background: var(--code-bg); }
+.key-edit { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1rem; align-items: center; margin: .8rem 0; }
+
+/* Grades of a test: how many students got each grade, and how the groups did. */
+.grade-stats { margin: .75rem 0; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.grade-stats .stat:hover { border-color: var(--line); }
+.grade-chart { margin: 0 0 .75rem; }
+.grade-chart ul.bars { margin-top: .6rem; }
+.grade-legend { display: flex; gap: 1rem; margin: .3rem 0; }
+.grade-legend span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .4rem; }
+.grade-cols { display: flex; gap: 2px; }
+.grade-col { flex: 1; min-width: 0; display: grid; grid-template: 1.4rem 11rem 1.5rem / 100%; justify-items: center; position: relative; border-radius: 4px; }
+.grade-col > * { grid-column: 1; }
+.grade-col:hover, .grade-col:focus-visible { background: var(--surface-2); }
+.grade-col .count { grid-row: 1 / 3; align-self: end; margin-bottom: calc(var(--h, 0) * 11rem); font-size: .82rem; }
+.grade-col .column { grid-row: 2; align-self: end; width: 100%; max-width: 28px; height: calc(var(--h) * 11rem); border-radius: 4px 4px 0 0; }
+.grade-col .tick { grid-row: 3; width: 100%; text-align: center; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); }
+.grade-col:hover::after, .grade-col:focus-visible::after { content: attr(data-tip); position: absolute; top: -1.2rem; left: 50%; transform: translateX(-50%); white-space: nowrap; z-index: 1;
+  font-size: .82rem; padding: .15rem .5rem; border-radius: 6px; background: var(--text); color: var(--bg); pointer-events: none; }
+.grade-col .pass, .grade-legend .pass::before { background: var(--accent); }
+.grade-col .fail, .grade-legend .fail::before { background: var(--muted); }
+@media (max-width: 600px) { .grade-col .tick, .grade-col .count { font-size: .65rem; } }

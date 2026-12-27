@@ -95,7 +95,7 @@ export function githubIO(gh, token, org, repo = EVAL_REPO, kept = (key, make) =>
       for (const p of (await files()).keys()) {
         if (!p.startsWith(pre)) continue;
         const [name, ...more] = p.slice(pre.length).split("/");
-        out.set(name, { name, path: pre + name, type: more.length ? "dir" : "file" });
+        out.set(name, { name, path: pre + name, type: more.length ? "dir" : "file", sha: more.length ? null : (await files()).get(p) });
       }
       return [...out.values()];
     },
@@ -121,15 +121,27 @@ export function githubIO(gh, token, org, repo = EVAL_REPO, kept = (key, make) =>
 // Everything the page shows for one assignment.
 // onStart(a) runs once the checklist is in, before any group; onGroup(a, group)
 // as each group's file arrives, so a page can show groups while the rest load.
+// An assignment may be only answer sheets or keys (a test read by the akindi scripts):
+// then it has no checklist and only the tabs about sheets show.
 export async function loadAssignment(io, name, { onStart, onGroup } = {}) {
-  const [checklist, tags, review, claims, listing, undelivered] = await Promise.all([
+  const [checklist, tags, review, claims, listing, undelivered, sheets, sheetReview, sheetFiles, keys, keyReview] = await Promise.all([
     io.get(`${name}/checklist.json`), io.get(`${name}/tags.json`), io.get(`${name}/review.json`), io.get(claimsPath(name)),
     io.list(`${name}/groups`), io.get(`${name}/undelivered.json`),
+    io.get(`${name}/${SHEETS}/sheets.json`), io.get(`${name}/${SHEETS}/review.json`), io.list(`${name}/${SHEETS}`),
+    io.get(`${name}/${KEYS}/keys.json`), io.get(`${name}/${KEYS}/review.json`),
   ]);
-  if (!checklist) throw new Error(`There is no ${name}/checklist.json in the evaluation repository.`);
+  if (!checklist && !sheets && !keys) throw new Error(`There is no ${name}/checklist.json in the evaluation repository.`);
   const files = listing.filter((f) => f.type === "file" && f.name.endsWith(".json"));
   const a = {
-    name, checklist: checklist.data,
+    name, checklist: checklist?.data || null,
+    // Answer sheets: what was read (sheets.json), what graders changed and
+    // confirmed (review.json), and each page image's blob sha, to fetch it.
+    sheets: sheets?.data || null,
+    // A test's answer keys per group: proposed (keys.json) and what the staff settled.
+    keys: keys?.data || null,
+    keyReview: keyReview || { data: { groups: {} }, sha: null },
+    sheetReview: sheetReview || { data: { sheets: {} }, sha: null },
+    sheetImages: Object.fromEntries(sheetFiles.filter((f) => f.sha).map((f) => [f.name, f.sha])),
     tags: tags || { data: { tags: [] }, sha: null },
     review: review || { data: { flags: [], resolutions: {} }, sha: null },
     claims: claims || { data: { claims: {} }, sha: null },
@@ -151,7 +163,7 @@ export async function loadAssignment(io, name, { onStart, onGroup } = {}) {
 export async function listAssignments(io) {
   const dirs = (await io.list("")).filter((f) => f.type === "dir" && f.name !== "statements");
   const out = [];
-  for (const d of dirs) if ((await io.list(d.name)).some((f) => f.name === "checklist.json")) out.push(d.name);
+  for (const d of dirs) if ((await io.list(d.name)).some((f) => ["checklist.json", SHEETS, KEYS].includes(f.name))) out.push(d.name);
   return out.sort();
 }
 
@@ -168,6 +180,230 @@ export async function setClaim(io, asg, group, by, message) {
     if (by && cur && cur.by !== by) throw new Error(`${cur.by} claimed ${group} meanwhile.`);
     if (by) data.claims[group] = { by, at: new Date().toISOString() }; else delete data.claims[group];
   }, message, { claims: {} });
+}
+
+// ---------- answer keys ----------
+// <assignment>/keys/: keys.json, each group's proposed answer to each question with
+// where it comes from, written outside bedel; and review.json, what the staff settled:
+// {groups: {group: {q: {key, also, note, by, at}}}}. A question of a group is a "key id",
+// "group/q". `key` are the letters to mark, `also` those fine marked or not.
+export const KEYS = "keys";
+export const keysDir = (asg) => `${asg}/${KEYS}`;
+const byNumber = (x, y) => x.localeCompare(y, undefined, { numeric: true });
+export const keyParts = (id) => { const [group, q] = id.split("/"); return { group, q }; };
+export const keyFlag = (keys, id) => { const { group, q } = keyParts(id), f = keys.flags?.[group]; return f?.questions.includes(q) ? f : null; };
+const proposed = (keys, id) => { const { group, q } = keyParts(id); return keys.groups[group][q]; };
+const settled = (review, id) => { const { group, q } = keyParts(id); return review?.groups?.[group]?.[q]; };
+// Which keys to go through: a new view is one entry here.
+export const KEY_VIEWS = {
+  check: { label: "To check", has: (keys, id) => proposed(keys, id).confidence === "low" || !!keyFlag(keys, id) },
+  medium: { label: "Medium confidence", has: (keys, id) => proposed(keys, id).confidence === "medium" },
+  all: { label: "All", has: () => true },
+};
+// The key ids of a view, question by question: a grader reads each question once.
+export function keyIds(keys, view = "all") {
+  const groups = Object.keys(keys.groups).sort(byNumber);
+  return Object.keys(keys.questions).sort(byNumber).flatMap((q) => groups.filter((g) => keys.groups[g][q]).map((g) => `${g}/${q}`))
+    .filter((id) => KEY_VIEWS[view].has(keys, id));
+}
+// A question's key as it stands: the staff's when they settled it, else the proposed one.
+export function keyOf(keys, id, review) {
+  const p = proposed(keys, id), s = settled(review, id);
+  return { key: s?.key ?? p.key ?? "", also: s?.also ?? p.also ?? "", note: s?.note || "", by: s?.by || "", proposed: { key: p.key || "", also: p.also || "" } };
+}
+// The next key of the view nobody settled after `from`, then from the start. Null when none is left.
+export function nextKey(keys, review, view, from) {
+  const ids = keyIds(keys, view), i = ids.indexOf(from) + 1;
+  return [...ids.slice(i), ...ids.slice(0, i)].find((id) => !settled(review, id)) || null;
+}
+// One key's review, laid over the freshest review.json. No `by` reopens it.
+export async function confirmKey(io, asg, id, { key, also, note }, by, message) {
+  const { group, q } = keyParts(id);
+  return updateShared(io, `${keysDir(asg)}/review.json`, (data) => {
+    const mine = ((data.groups ||= {})[group] ||= {});
+    if (by) mine[q] = { key, also, note, by, at: new Date().toISOString() }; else delete mine[q];
+    if (!Object.keys(mine).length) delete data.groups[group];
+  }, message, { groups: {} });
+}
+// The keys with the staff's decisions applied: group, qN, qN_also_accept, and what is still to check.
+export function keysCsv(keys, review) {
+  const qs = Object.keys(keys.questions).sort(byNumber), left = new Set(keyIds(keys, "check").filter((id) => !settled(review, id)));
+  const rows = Object.keys(keys.groups).sort(byNumber).map((g) => {
+    const has = qs.filter((q) => keys.groups[g][q]);
+    const v = Object.fromEntries(has.map((q) => [q, keyOf(keys, `${g}/${q}`, review)]));
+    return [g, ...qs.flatMap((q) => [v[q]?.key || "", v[q]?.also || ""]), has.filter((q) => left.has(`${g}/${q}`)).join(" ")];
+  });
+  return [["group", ...qs.flatMap((q) => [q, `${q}_also_accept`]), "to_check"], ...rows].map((r) => r.join(",")).join("\n") + "\n";
+}
+
+// ---------- answer sheets ----------
+// <assignment>/sheets/: sheets.json and a page image per sheet, written by the
+// akindi scripts (export.py); review.json, what graders corrected and
+// confirmed: {sheets: {id: {answers: {q: letters}, number, by, at}}}, where
+// only what differs from the reading is kept.
+export const SHEETS = "sheets";
+export const sheetsDir = (asg) => `${asg}/${SHEETS}`;
+const NUMBER = "number";   // the student number's row, beside the questions
+
+// Whether a number is a student's of the course; true when the export had no roster to check against.
+export const inRoster = (sheets, number) => !sheets.roster || sheets.roster.includes(number);
+
+const sheetNumber = (sheets, id, review) => review.sheets?.[id]?.number ?? sheets.sheets[id].number.read;
+export const sheetIds = (sheets) => Object.keys(sheets.sheets).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+// The next sheet nobody confirmed after `from`, so one left for later doesn't keep
+// coming back: it returns once the rest are done. Without `from`, picks up after the
+// last sheet `by` confirmed. Null when every sheet is confirmed.
+export function nextSheet(sheets, review, { from, by } = {}) {
+  const ids = sheetIds(sheets), done = review?.sheets || {};
+  from ??= ids.filter((id) => done[id] && done[id].by === by).sort((x, y) => (done[x].at || "").localeCompare(done[y].at || "")).pop();
+  const i = ids.indexOf(from) + 1;
+  return [...ids.slice(i), ...ids.slice(0, i)].find((id) => !done[id]) || null;
+}
+
+// What is wrong with a sheet's number given the roster and the other sheets, one entry per check:
+// (sheets, id, number, review) => what to tell the grader, or null.
+const NUMBER_CHECKS = [
+  (sheets, id, number) => inRoster(sheets, number) ? null : `${number || "No number"}: not in the roster`,
+  (sheets, id, number, review) => {
+    const others = /^\d+$/.test(number) ? sheetIds(sheets).filter((x) => x !== id && sheetNumber(sheets, x, review) === number) : [];
+    return others.length ? `${number}: also on ${others.join(", ")}` : null;
+  },
+];
+export const numberProblems = (sheets, id, number, review = {}) => NUMBER_CHECKS.map((c) => c(sheets, id, number, review)).filter(Boolean);
+
+// The sheets against the roster, both ways, with the graders' corrections applied:
+//   outside   [{id, number}]    sheets whose number is no student's
+//   repeated  [{number, ids}]   numbers on more than one sheet
+//   missing   [number]          students with no sheet: absent, or their number was misread
+export function crosscheck(sheets, review = {}) {
+  const by = new Map();
+  for (const id of sheetIds(sheets)) {
+    const number = sheetNumber(sheets, id, review);
+    by.set(number, [...(by.get(number) || []), id]);
+  }
+  const found = [...by].map(([number, ids]) => ({ number, ids }));
+  return {
+    outside: found.filter((x) => !inRoster(sheets, x.number)).flatMap((x) => x.ids.map((id) => ({ id, number: x.number }))),
+    repeated: found.filter((x) => /^\d+$/.test(x.number) && x.ids.length > 1),
+    missing: (sheets.roster || []).filter((n) => !by.has(n)),
+  };
+}
+
+// Students with no sheet whose number is one digit away from this one ("?" is an unread digit).
+export const nearNumbers = (sheets, number, review = {}) => crosscheck(sheets, review).missing
+  .filter((n) => n.length === number.length && [...n].filter((d, i) => d !== number[i]).length === 1);
+
+// The rows of a sheet, doubtful first (in sheet order otherwise), a number with a problem included:
+// [{id, read, value, doubts, box, written}], `value` being what the grader set, or the reading;
+// `written`: {text, adds, note} of what the student wrote beside the bubbles, if anything.
+export function sheetRows(sheets, id, review = {}) {
+  const s = sheets.sheets[id], mine = review.sheets?.[id] || {};
+  const rows = [
+    { id: NUMBER, read: s.number.read, value: mine.number ?? s.number.read, doubts: s.number.doubts, box: sheets.layout.number, number: s.number },
+    ...Object.entries(s.answers).map(([q, x]) => ({ id: q, read: x.read, value: mine.answers?.[q] ?? x.read, doubts: x.doubts, box: sheets.layout.rows[q], columns: x.columns, written: x.written })),
+  ];
+  const doubtful = (r) => r.doubts.length > 0 || (r.id === NUMBER && numberProblems(sheets, id, r.value, review).length > 0);
+  return [...rows.filter(doubtful), ...rows.filter((r) => !doubtful(r))];
+}
+
+// What a review entry keeps: the values that differ from the reading.
+export function sheetCorrections(rows) {
+  const answers = {};
+  let number;
+  for (const r of rows) {
+    if (r.value === r.read) continue;
+    if (r.id === NUMBER) number = r.value; else answers[r.id] = r.value;
+  }
+  return { answers, ...(number !== undefined ? { number } : {}) };
+}
+
+// One sheet's review, laid over the freshest review.json (others confirm other sheets meanwhile).
+export async function confirmSheet(io, asg, id, corrections, by, message) {
+  return updateShared(io, `${sheetsDir(asg)}/review.json`, (data) => {
+    data.sheets ||= {};
+    if (by) data.sheets[id] = { ...corrections, by, at: new Date().toISOString() }; else delete data.sheets[id];
+  }, message, { sheets: {} });
+}
+
+// Every sheet's final answers, as CSV: sheet, number, q1..qN, confirmed by.
+export function sheetsCsv(sheets, review = {}) {
+  const ids = sheetIds(sheets);
+  const qs = Object.keys(sheets.layout.rows);
+  const lines = [["sheet", NUMBER, ...qs, "confirmed_by"]];
+  for (const id of ids) {
+    const v = Object.fromEntries(sheetRows(sheets, id, review).map((r) => [r.id, r.value]));
+    lines.push([id, v[NUMBER], ...qs.map((q) => v[q]), review.sheets?.[id]?.by || ""]);
+  }
+  return lines.map((l) => l.map((x) => /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x).join(",")).join("\n") + "\n";
+}
+
+// ---------- a test's grades: the sheets' answers against each group's keys ----------
+// How a question is marked: a new rule is one entry here. `mark` gets the letters the
+// student marked and the key's (sets), and gives 0 to 1. Letters in `also` never count.
+const sameSet = (x, y) => x.size === y.size && [...x].every((l) => y.has(l));
+const exactMark = (got, key, also) => {
+  const less = (s) => new Set([...s].filter((l) => !also.has(l)));
+  return (got.size || !key.size) && sameSet(less(got), less(key)) ? 1 : 0;
+};
+export const MARKING = {
+  exact: { label: "Exact match", hint: "A question counts only with exactly the right letters.", mark: exactMark },
+  partial: {
+    label: "Partial credit", hint: "Each right letter earns its share of the question and each wrong one takes a share away, never below zero.",
+    mark: (got, key, also) => {
+      if (!key.size) return exactMark(got, key, also);
+      const right = [...got].filter((l) => key.has(l)).length, wrong = [...got].filter((l) => !key.has(l) && !also.has(l)).length;
+      return Math.max(0, right - wrong) / key.size;
+    },
+  },
+};
+// The test's own settings (keys.json `grading`): `best` questions count for each student
+// (all of them when unset), scaled to `outOf`; `pass` is the lowest passing grade.
+export const gradingOf = (keys) => ({ best: Object.keys(keys.questions).length, outOf: 20, pass: 9.5, ...keys.grading });
+const groupOfNumber = (keys) => new Map(Object.keys(keys.groups).flatMap((g) => g.split("_").slice(1).map((n) => [n, g])));
+
+// {students: [{id, number, group, grade, pass, confirmed}], unmatched: [{id, number}]}, in sheet
+// order; unmatched are the sheets whose number is in no group, which have no key to go by.
+export function testGrades(sheets, keys, sheetReview, keyReview, rule) {
+  const { best, outOf, pass } = gradingOf(keys), groups = groupOfNumber(keys), students = [], unmatched = [];
+  for (const id of sheetIds(sheets)) {
+    const v = Object.fromEntries(sheetRows(sheets, id, sheetReview).map((r) => [r.id, r.value]));
+    const number = v[NUMBER], group = groups.get(number);
+    if (!group) { unmatched.push({ id, number }); continue; }
+    const marks = Object.keys(keys.groups[group]).map((q) => {
+      const { key, also } = keyOf(keys, `${group}/${q}`, keyReview);
+      return MARKING[rule].mark(new Set(v[q] || ""), new Set(key), new Set(also));
+    });
+    const sum = marks.sort((x, y) => y - x).slice(0, best).reduce((x, y) => x + y, 0);
+    const grade = Math.round(sum / best * outOf * 1e6) / 1e6;   // thirds add up to a hair under
+    students.push({ id, number, group, grade, pass: grade >= pass, confirmed: !!sheetReview?.sheets?.[id] });
+  }
+  return { students, unmatched };
+}
+
+// What the grades look like together. `bins[n]`: the students whose grade rounds to n.
+// Groups count by how many of their members with a sheet pass.
+export function gradeSummary({ students }, outOf) {
+  const grades = students.map((s) => s.grade).sort((x, y) => x - y), n = grades.length, mid = n >> 1;
+  const bins = Array.from({ length: outOf + 1 }, () => []), by = new Map();
+  for (const s of students) {
+    bins[Math.floor(s.grade + 0.5)].push(s);
+    by.set(s.group, [...(by.get(s.group) || []), s.pass]);
+  }
+  const groups = { all: 0, some: 0, none: 0 };
+  for (const p of by.values()) groups[p.every(Boolean) ? "all" : p.some(Boolean) ? "some" : "none"]++;
+  const pass = students.filter((s) => s.pass).length;
+  return { n, pass, fail: n - pass, mean: n ? grades.reduce((x, y) => x + y, 0) / n : 0, median: n ? (n % 2 ? grades[mid] : (grades[mid - 1] + grades[mid]) / 2) : 0, bins, groups };
+}
+
+// Every sheet's grade under each rule: sheet, number, group, one column per rule, confirmed_by.
+export function gradesCsv(sheets, keys, sheetReview, keyReview) {
+  const rules = Object.keys(MARKING), by = rules.map((r) => testGrades(sheets, keys, sheetReview, keyReview, r));
+  const grade = by.map((g) => new Map(g.students.map((s) => [s.id, s])));
+  const rows = sheetIds(sheets).map((id) => {
+    const s = grade[0].get(id);
+    return [id, s ? s.number : sheetNumber(sheets, id, sheetReview), s?.group || "", ...grade.map((g) => g.get(id)?.grade.toFixed(2) ?? ""), sheetReview?.sheets?.[id]?.by || ""];
+  });
+  return [["sheet", NUMBER, "group", ...rules, "confirmed_by"], ...rows].map((r) => r.join(",")).join("\n") + "\n";
 }
 
 export function emptyStaff() {

@@ -18,7 +18,17 @@ claims/<project>.json             who is grading which group, for every part of 
   tags.json                       the staff's shared deduction tags
   review.json                     consistency flags and how each was resolved
   groups/<group>.json             one group: Claude's findings, the staff's evaluation
+  sheets/                         a multiple-choice test's scanned answer sheets (optional)
+    sheets.json                   what was read off each sheet
+    <sheet>.jpg                   each sheet, names blacked out, aligned to a blank one
+    review.json                   what the staff corrected and confirmed
+  keys/                           what each group should have answered in a test (optional)
+    keys.json                     the proposed answers and where each comes from
+    review.json                   what the staff settled
 ```
+
+An assignment may hold only `sheets/` and `keys/` (a test with no checklist): the
+page then shows only their tabs, **Answer sheets**, **Answer keys** and, with both, **Grades**.
 
 ## checklist.json
 
@@ -70,8 +80,8 @@ Nothing is added that the statement does not ask.
 
 ```json
 {
-  "group": "g07_79869_79871",
-  "repo": "g07_79869_79871-project1_part2",
+  "group": "g07_10001_10002",
+  "repo": "g07_10001_10002-project1_part2",
   "commit": "<sha>",
   "commit_date": "2026-10-15T21:03:11Z",
   "commit_rule": "last commit on the default branch before the hard deadline",
@@ -210,3 +220,92 @@ across groups, a tag's item missing elsewhere without the tag) are computed live
 and not stored. Flags that need reading, a tag's problem looked for in other
 groups' code and reports, or a deduction checked against what the statement
 actually asks (`statement`), are written here by Claude, see [AI.md](AI.md).
+
+## keys/
+
+For a test about each group's own work, where the right answers differ by group.
+`keys.json` is written outside bedel, from the groups' code and reports, and settled
+on the **Answer keys** tab: the doubtful answers first, each with its question and the
+code and report passages it rests on.
+
+```json
+{ "questions": { "q1": { "text": "…", "code": "", "options": { "A": "…", "B": "…" },
+                         "parts": ["project1_part1"] } },
+  "flags": { "<group>": { "text": "why this group needs attention", "questions": ["q8"] } },
+  "groups": { "<group>": { "q1": {
+      "key": "AC", "also": "D", "confidence": "high | medium | low",
+      "evidence": "where it comes from", "note": "", "rule": "",
+      "code": [ { "part": "project1_part1", "path": "", "start": 0, "end": 0, "note": "" } ],
+      "report": [ { "part": "project1_part1", "page": 1, "quote": "", "note": "" } ] } } } }
+```
+
+`key` are the letters to mark and `also` those fine marked or not. Text between
+backticks in a question is shown as code. The repository, commit and report of a
+`part` are read from its `groups/<group>.json`. The questions of `flags` and the
+low-confidence ones are the tab's **To check** list.
+
+`review.json` is the page's: `{ "groups": { "<group>": { "q1": { "key", "also",
+"note", "by", "at" } } } }`. It wins over `keys.json`, so the keys can be written
+again without losing what the staff settled.
+
+With `sheets/` too, the **Grades** tab marks each student's answers against their
+group's keys: a histogram, how many pass, and how the groups did. A click switches
+between marking rules (exact match, partial credit); it only changes what is shown.
+`keys.json` may set how the test is graded, here with the defaults:
+
+```json
+{ "grading": { "best": <every question>, "outOf": 20, "pass": 9.5, "note": "" } }
+```
+
+`best`: only each student's best that many questions count, equally, scaled to
+`outOf`. `note` is shown on the tab. A sheet whose number is in no group's name has
+no key, so it is listed as not graded.
+
+## sheets/
+
+Written by the scripts that read the scans (outside bedel: they align each page
+to a blank sheet, black out the name, read the bubbles, and read the handwritten
+student number where the bubbles are missing), and checked on the **Answer
+sheets** tab, each row beside its cut-out of the scan.
+
+```json
+{ "layout": { "page": [1653, 2338], "columns": ["first", "fixA", "fixB", "fixC"],
+              "letters": "ABCDEFG",
+              "header": [x0, y0, x1, y1], "number": [x0, y0, x1, y1],
+              "rows": { "q1": [x0, y0, x1, y1] } },
+  "roster": ["19432"],
+  "notes": ["what the staff still have to check about the test"],
+  "sheets": { "<sheet>": {
+      "image": "<sheet>.jpg",
+      "number": { "read": "19432", "bubbles": "", "handwritten": "19432",
+                  "confidence": [0.99, 0.97, 1.0, 0.98, 0.99], "doubts": ["no bubbles"] },
+      "answers": { "q1": { "read": "B", "columns": ["A", "B", "", ""], "doubts": ["corrected"] } } } } }
+```
+
+`letters` are the answers a grader can pick (A to E without it). `roster` is
+optional: the course's student numbers, and only the numbers. The page checks the
+sheets against it, with the graders' corrections applied: numbers that are no
+student's, numbers on several sheets, and students without a sheet.
+
+`notes` are optional too: things to settle about the test as a whole, shown above
+the sheets until they are taken out of the file.
+
+Boxes are pixels of the page images, which are all aligned, so one layout fits
+every sheet. A question's answer is the rightmost column with a mark (a student
+corrects an answer by marking the next column); `read` is that column's letters,
+empty when blank, several when several are marked (a doubt only in a test with one
+answer per question). `doubts` say why a row should be looked at; rows with doubts
+come first on the page.
+
+An answer may have `written`, what the student wrote by hand beside the bubbles
+(students mark by hand the options the sheet has no bubble for), shown under its
+letters: `{ "text": "F, G (IDs)", "adds": "FG", "note": "" }`. `text` is the
+writing as it stands, in the student's language, with `[...]` for what can't be
+read; `adds` the letters it marks, already in `read` and `columns` (empty when it
+marks none); `note`, optional, tells the grader what to make of it. Such a row
+keeps the doubt `writing beside`, and `unsure writing` when its meaning is
+unclear: the marks are then left as read.
+
+review.json, one entry per confirmed sheet, holding only what differs from the
+reading: `{ "sheets": { "<sheet>": { "answers": { "q2": "C" }, "number": "19431", "by": "", "at": "" } } }`.
+The tab's **Download CSV** gives every sheet's final answers.

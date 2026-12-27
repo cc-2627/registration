@@ -18,11 +18,18 @@ a clone, or a folder of clones, each named after its repository. Files are read
 from the working tree (or at the commit asked for), and the page's saves are
 written there, for you to commit. Once GitHub says you are out of requests,
 calls it can't answer from them get an empty answer, so the page still opens.
+
+    python3 scripts/dev_server.py YOUR-ORG/registration --offline --local demo
+
+--offline never calls GitHub and needs no login: everything comes from the
+clones, the calls the page opens with get those same empty answers, and
+anything else is "not found".
 """
 import base64
 import json
 import re
 import argparse
+import getpass
 import http.server
 import os
 import subprocess
@@ -95,7 +102,9 @@ def from_clone(clones, method, path, body, raw=False):
         os.makedirs(os.path.dirname(f), exist_ok=True)
         with open(f, "wb") as fh:
             fh.write(data)
-        return 200, {"content": {"sha": git(clone, "hash-object", f).decode().strip(), "path": rest}}
+        sha = git(clone, "hash-object", f).decode().strip()
+        WORKING[sha] = f   # the page reads it back by this sha, as it would from GitHub
+        return 200, {"content": {"sha": sha, "path": rest}}
     if method != "GET":
         return None
     ref = query.get("ref", [None])[0]
@@ -126,15 +135,17 @@ def from_clone(clones, method, path, body, raw=False):
     return 200, {**entry(rest, "file", sha), "encoding": "base64", "content": base64.b64encode(open(f, "rb").read()).decode()}
 
 
-# What a call gets once GitHub says we're out of requests: enough for the page to open.
+# What a call gets when GitHub isn't asked (--offline) or says we're out of requests: enough for the page to open.
 STAND_INS = [
     (r"/user$", lambda m, login: {"login": login}),
     (r"/user/memberships/orgs/([^/?]+)", lambda m, login: {"role": "admin", "state": "active", "organization": {"login": m[1]}}),
     (r"/orgs/([^/?]+)$", lambda m, login: {"login": m[1]}),
     (r"/repos/[^/]+/[^/]+/actions/workflows/.*/runs", lambda m, login: {"total_count": 0, "workflow_runs": []}),
-    (r"/repos/([^/]+)/([^/?]+)$", lambda m, login: {"name": m[2], "full_name": f"{m[1]}/{m[2]}", "default_branch": "main",
+    (r"/repos/([^/]+)/([^/?]+)$", lambda m, login: {"name": m[2], "full_name": f"{m[1]}/{m[2]}", "owner": {"login": m[1]}, "default_branch": "main",
                                                    "permissions": {"admin": True, "push": True, "pull": True}}),
-    (r"/repos/[^/]+/[^/]+/(activity|teams|commits)", lambda m, login: []),   # not issues: an empty answer would be kept as theirs
+    (r"/repos/[^/]+/[^/]+/(activity|teams|commits)", lambda m, login: []),
+    # Only the registrations: an empty answer for a group's issues would be kept as theirs.
+    (r"/repos/[^/]+/[^/]+/issues\?labels=regist(ered|ration)&", lambda m, login: []),
 ]
 
 
@@ -144,7 +155,7 @@ def stand_in(method, path, login):
     if method != "GET":
         return None
     for pattern, make in STAND_INS:
-        if m := re.match(pattern, path.split("?", 1)[0]):
+        if m := re.match(pattern, path):
             return 200, make(m, login)
     return None
 
@@ -155,9 +166,13 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--view", default="evaluate", help="the page to open (default: %(default)s)")
     ap.add_argument("--local", action="append", default=[], help="a clone, or a folder of clones, to serve from")
+    ap.add_argument("--offline", action="store_true", help="never call GitHub: only the --local clones")
     args = ap.parse_args()
-    token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
-    login = subprocess.run(["gh", "config", "get", "user", "-h", "github.com"], capture_output=True, text=True).stdout.strip()
+    if args.offline:
+        token, login = None, getpass.getuser()
+    else:
+        token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
+        login = subprocess.run(["gh", "config", "get", "user", "-h", "github.com"], capture_output=True, text=True).stdout.strip()
     clones = local_clones(args.local)
     out = {"of": False}   # whether GitHub said we're out of requests
 
@@ -186,15 +201,20 @@ def main():
         def proxy(self):
             if not self.path.startswith("/gh/"):
                 return self.send_error(404)
+            path = self.path[3:]
             n = int(self.headers.get("Content-Length") or 0)
-            if (got := from_clone(clones, self.command, self.path[3:], self.rfile.read(n) if n and self.command == "PUT" else None,
-                                    "raw" in self.headers.get("Accept", ""))) is not None:
-                print(f"{self.command} {self.path[3:]} -> local")
+            body = self.rfile.read(n) if n else None
+            if (got := from_clone(clones, self.command, path, body, "raw" in self.headers.get("Accept", ""))) is not None:
+                print(f"{self.command} {path} -> local")
                 return self.reply(*got)
-            if out["of"] and (got := stand_in(self.command, self.path[3:], login)) is not None:
-                print(f"{self.command} {self.path[3:]} -> stand-in (out of requests)")
-                return self.reply(*got)
-            req = urllib.request.Request(API + self.path[3:], data=self.rfile.read(n) if n else None,
+            if args.offline or out["of"]:
+                got = stand_in(self.command, path, login)
+                if got is None and args.offline:
+                    got = 404, {"message": "Not Found (offline: no local clone has it)"}
+                if got is not None:
+                    print(f"{self.command} {path} -> stand-in {got[0]} ({'offline' if args.offline else 'out of requests'})")
+                    return self.reply(*got)
+            req = urllib.request.Request(API + self.path[3:], data=body,
                                          method=self.command)
             for h in ("Accept", "Content-Type", "X-GitHub-Api-Version"):
                 if self.headers.get(h):
@@ -226,7 +246,8 @@ def main():
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Open http://127.0.0.1:{args.port}/manage.html?repo={args.repo}&dev#{args.view}")
-    print("GitHub calls are signed with your gh login. Ctrl-C to stop.")
+    print("Offline: GitHub is never called. Ctrl-C to stop." if args.offline else
+          "GitHub calls are signed with your gh login. Ctrl-C to stop.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

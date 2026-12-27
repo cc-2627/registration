@@ -952,9 +952,19 @@ and how, which you run from a Claude Code session in a clone of that repository:
    answers live.
 5. **Consistency** (AI.md task 3), once the staff have evaluated: where their own
    verdicts or tags disagree with each other or with the statement.
+6. **Answer sheets** of a multiple-choice test, when its scans are read by a script
+   that writes `<assignment>/sheets/` (see the evaluation README): each sheet's rows
+   beside their cut-out of the scan, the doubtful ones first, for the staff to correct
+   and confirm. `node scripts/test_sheets.mjs` tests the review.
+7. **Answer keys** of such a test, when the right answers depend on each group's work
+   (`<assignment>/keys/`): the proposed ones, the doubtful first, with the code and report
+   behind each, for the staff to settle. `node scripts/test_keys.mjs` tests it.
+8. **Grades** of a test with both: pass and fail counts, a histogram and the groups, under
+   each marking rule. `node scripts/test_grades.mjs` tests them.
 
 To try the page on your own machine, signed in with your `gh` login instead of a token:
-`python3 scripts/dev_server.py ORG/registration`.
+`python3 scripts/dev_server.py ORG/registration`. With `--offline --local FOLDER` it reads
+only the clones in that folder: no login, and no call to GitHub.
 
 ## Getting bedel's updates
 

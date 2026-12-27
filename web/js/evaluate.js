@@ -25,6 +25,21 @@ function h(tag, attrs, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) el.append(k);
   return el;
 }
+// A large box over the page, closed by its button, Esc or a click outside it.
+function dialog(title, ...body) {
+  const dlg = h("dialog.eval-cmp-dialog",
+    h("div.row.dialog-head", h("h3", title),
+      h("button.btn", { type: "button", style: "margin-left:auto", onclick: () => dlg.close() }, "Close")),
+    ...body);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", (e) => {
+    const r = dlg.getBoundingClientRect();
+    if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dlg.close();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
 const pill = (text, kind) => h(`span.pill${kind ? "." + kind : ""}`, text);
 const blob = (repo, commit, path, s, e) =>
   `https://github.com/${ctx.org}/${repo}/blob/${commit}/${path}${s ? `#L${s}${e && e !== s ? `-L${e}` : ""}` : ""}`;
@@ -32,6 +47,7 @@ const now = () => new Date().toISOString();
 const SNIPPET_LINES = 60;   // longer pointers are cut, with a "⋯" to open the rest
 
 // ---------- tabs: a new view of the assignment is one entry ----------
+// `when(a)`: the part has what the tab shows; by default, a checklist.
 const TABS = [
   { id: "tasks", label: "Tasks", render: renderTasks },
   { id: "group", label: "Group", render: renderGroup },
@@ -39,7 +55,11 @@ const TABS = [
   { id: "consistency", label: "Consistency", render: renderConsistency },
   { id: "tags", label: "Tags", render: renderTags },
   { id: "summary", label: "Summary", render: renderSummary, project: true },
+  { id: "sheets", label: "Answer sheets", render: renderSheets, when: (a) => !!a.sheets },
+  { id: "keys", label: "Answer keys", render: renderKeys, when: (a) => !!a.keys },
+  { id: "grades", label: "Grades", render: renderGrades, when: (a) => !!a.sheets && !!a.keys },
 ];
+const shows = (t) => !!st.a && (t.when ? t.when(st.a) : !!st.a.checklist);
 
 export async function openEvaluate() {
   $("evalSignedOut").hidden = !!ctx.token;
@@ -171,9 +191,11 @@ function go(tab) {
 }
 
 function render() {
+  if (st.a && !shows(TABS.find((t) => t.id === st.tab))) st.tab = (TABS.find((t) => shows(t) && t.id !== "group") || TABS[0]).id;
   for (const [i, b] of [...$("evalTabs").children].entries()) {
     b.setAttribute("aria-selected", String(TABS[i].id === st.tab));
-    if (TABS[i].id === "group") { b.textContent = `Group ${st.group || ""}`; b.hidden = !st.group; }
+    b.hidden = !!st.a && !shows(TABS[i]);
+    if (TABS[i].id === "group") { b.textContent = `Group ${st.group || ""}`; b.hidden ||= !st.group; }
   }
   const body = $("evalBody");
   body.replaceChildren();
@@ -209,6 +231,313 @@ function remember(e) {
   st.opened.set(detailsKeys().get(e.target), e.target.open);
   // What it just made (lazy, fold) may hold details the grader had open.
   if (e.target.open) setTimeout(restoreDetails);
+}
+
+// ---------- answer keys: settle each group's answers to a test ----------
+// The proposed keys come from the groups' code and reports (keys.json); the ones it
+// was unsure of come first. Each is shown with its question and, inline, the code and
+// report passages it rests on; the grader sets the letters and confirms.
+const keyReview = () => st.a.keyReview.data;
+const openKey = (id) => { st.key = id; render(); };
+const groupNo = (group) => group.split("_")[0];
+// Text with code between backticks.
+const withCode = (t) => t.split("`").map((x, i) => i % 2 ? h("code", x) : x);
+
+function renderKeys(body) {
+  const { keys } = st.a, done = (id) => !!E.keyOf(keys, id, keyReview()).by;
+  st.keyView ||= "check";
+  const ids = E.keyIds(keys, st.keyView);
+  if (!ids.includes(st.key)) st.key = E.nextKey(keys, keyReview(), st.keyView) || ids[0];
+  const chip = (id, label) => h("button.btn.small", { type: "button", "aria-pressed": String(id === st.key), title: id, onclick: () => openKey(id) },
+    label, done(id) ? " ✓" : "");
+  const questions = [...new Set(ids.map((id) => E.keyParts(id).q))];
+  body.append(
+    h("p.hint", "What each group should have marked, worked out from its code and report at the graded commit. Check the answer against the evidence, change the letters if needed, then confirm."),
+    ...Object.entries(keys.flags || {}).map(([group, f]) => h("div.key-flag", { role: "alert" }, h("strong", `⚑ ${groupNo(group)}`), " ", f.text,
+      h("div.sheet-chips", f.questions.map((q) => h("button.btn.small", { type: "button", onclick: () => { st.keyView = "check"; openKey(`${group}/${q}`); } }, q.toUpperCase(), done(`${group}/${q}`) ? " ✓" : ""))))),
+    h("div.row.key-views", Object.entries(E.KEY_VIEWS).map(([v, { label }]) => {
+      const all = E.keyIds(keys, v);
+      return h("button.btn.small", { type: "button", "aria-pressed": String(v === st.keyView), onclick: () => { st.keyView = v; render(); } }, `${label} (${all.filter(done).length} of ${all.length} confirmed)`);
+    }), h("button.btn.small", { type: "button", style: "margin-left:auto", onclick: () => saveText(`${st.asg}-keys.csv`, E.keysCsv(keys, keyReview())) }, "Download CSV")),
+    h("div.key-list", questions.map((q) => h("div.key-line", h("strong", q.toUpperCase()),
+      h("div.sheet-chips", ids.filter((id) => E.keyParts(id).q === q).map((id) => chip(id, groupNo(E.keyParts(id).group))))))));
+  body.append(st.key ? keyCard(st.key) : h("p.hint", "Nothing here."));
+}
+
+function keyCard(id) {
+  const { keys } = st.a, { group, q } = E.keyParts(id), p = keys.groups[group][q], question = keys.questions[q];
+  const saved = E.keyOf(keys, id, keyReview()), flag = E.keyFlag(keys, id);
+  // What the grader set and has not confirmed yet.
+  const edit = () => (st.keyEdits ||= {})[id] || {}, value = () => ({ ...saved, ...edit() }), v = value();
+  const letters = Object.keys(question.options);
+  const keep = (change) => { st.keyEdits[id] = { ...edit(), ...change }; };
+  const set = (change) => { keep(change); render(); };
+  // A letter is either to be marked or accepted, never both.
+  const without = (from, x) => [...from].filter((l) => !x.includes(l)).join("");
+  const changed = Object.entries(saved.proposed).some(([k, x]) => x !== v[k]);
+  const confirm = async (by) => {
+    setStatus("evalStatus", by ? "Confirming…" : "Reopening…");
+    try {
+      st.a.keyReview = await E.confirmKey(st.io, st.asg, id, value(), by, `${by ? "Confirm" : "Reopen"} the ${st.asg} key of ${group}, ${q}, by ${ctx.login}`);
+      delete st.keyEdits[id];
+      if (by) st.key = E.nextKey(keys, keyReview(), st.keyView, id) || id;
+      setStatus("evalStatus", `${by ? "Confirmed" : "Reopened"} ${groupNo(group)} ${q.toUpperCase()}.`, "ok");
+    } catch (e) { setStatus("evalStatus", e.message, "bad"); }
+    render();
+  };
+  const role = (l) => v.key.includes(l) ? pill("mark", "ok") : v.also.includes(l) ? pill("accepted", "warn") : null;
+  return h("div.card.key",
+    h("div.row", h("h3", `${q.toUpperCase()} · ${group}`), pill(`${p.confidence} confidence`, { low: "bad", medium: "warn", high: "ok" }[p.confidence]),
+      flag ? pill("red flag", "bad") : null, saved.by ? pill(`confirmed by ${saved.by}`, "ok") : null, Object.keys(edit()).length ? pill("unsaved changes", "warn") : null),
+    h("p", h("strong", withCode(question.text))),
+    question.code ? h("pre.eval-snippet", question.code) : null,
+    h("ul.key-options", letters.map((l) => h(`li${role(l) ? ".on" : ""}`, h("strong", l), h("span", withCode(question.options[l])), role(l)))),
+    p.note ? h("p", p.note) : null,
+    p.rule ? h("p.hint", `Rule: ${p.rule}`) : null,
+    p.evidence ? h("p.hint", `Evidence: ${p.evidence}`) : null,
+    keyEvidence(group, question, p),
+    h("div.key-edit",
+      h("span", "To mark"), letterEdit({ value: v.key }, (_, x) => set({ key: x, also: without(v.also, x) }), letters),
+      h("span", "Also accepted"), letterEdit({ value: v.also }, (_, x) => set({ also: x, key: without(v.key, x) }), letters)),
+    changed ? h("p.hint", `Proposed: ${saved.proposed.key || "none"}${saved.proposed.also ? `, ${saved.proposed.also} accepted` : ""}`) : null,
+    h("textarea.wide", { rows: 1, placeholder: "Note (why)", value: v.note, oninput: (e) => keep({ note: e.target.value }) }),
+    h("div.row", h("button.btn.primary", { type: "button", onclick: () => confirm(ctx.login) }, saved.by ? "Confirm again" : "Confirm key"),
+      saved.by ? h("button.btn", { type: "button", onclick: () => confirm(null) }, "Reopen") : null));
+}
+
+// The report passages and code lines behind a key, shown as on a group's items. Each names the
+// part it is in, whose group file has the repository, the graded commit and the report.
+function keyEvidence(group, question, p) {
+  const box = h("div.eval-evidence"), pieces = [...(p.report || []).map((r) => ({ show: "report", r })), ...(p.code || []).map((r) => ({ show: "code", r }))];
+  const parts = [...new Set([...question.parts, ...pieces.map(({ r }) => r.part)])];
+  box.append(h("p.hint", "Loading…"));
+  Promise.all(parts.map(async (part) => [part, (await st.io.get(`${part}/groups/${group}.json`))?.data])).then((found) => {
+    const data = Object.fromEntries(found);
+    // These notes are the key's reasons, not findings to hide: shown from the start.
+    const as = (part) => ({ data: { ...data[part], group, staff: { ai_seen: { [ctx.login]: true } } } });
+    const links = found.filter(([, d]) => d).map(([part, d]) => h("span", `${part}: `,
+      h("a", { href: `https://github.com/${ctx.org}/${d.repo}/tree/${d.commit}`, target: "_blank", rel: "noopener" }, `code at ${d.commit.slice(0, 7)}`),
+      d.report?.path ? [" · ", h("a", { href: blob(d.repo, d.commit, d.report.path), target: "_blank", rel: "noopener" }, "report")] : " · no report"));
+    box.replaceChildren(h("div.row.hint", links),
+      ...pieces.flatMap(({ show, r }) => data[r.part] ? SHOW[show](as(r.part), { evidence: show }, { [show]: [r] }) : [h("p.hint", `${r.part} has no evaluation of ${group}.`)]));
+  }).catch((e) => box.replaceChildren(pill(`Couldn't load the evidence: ${e.message}`, "bad")));
+  return box;
+}
+
+// ---------- grades: what the answers and the keys come to so far ----------
+// Worked out on the page from the readings and the keys as they stand. The switch only
+// changes how they are shown: nothing is saved.
+function renderGrades(body) {
+  const { sheets, keys } = st.a, { best, outOf, pass, note } = E.gradingOf(keys);
+  st.marking ||= Object.keys(E.MARKING)[0];
+  const result = E.testGrades(sheets, keys, sheetReview(), keyReview(), st.marking), { students, unmatched } = result, s = E.gradeSummary(result, outOf);
+  const total = Object.keys(keys.questions).length, plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const sheetLink = (id) => h("button.btn.small", { type: "button", onclick: () => { st.tab = "sheets"; openSheet(id); } }, id);
+  const unsureSheets = students.filter((x) => !x.confirmed).length;
+  const allKeys = E.keyIds(keys), unsureKeys = allKeys.filter((id) => !E.keyOf(keys, id, keyReview()).by).length;
+  const stat = (value, label) => h("div.stat", h("strong", String(value)), label);
+  const share = (n) => s.n ? ` (${Math.round(100 * n / s.n)}%)` : "";
+  body.append(
+    h("div.row.key-views", { role: "group", "aria-label": "How questions are marked" }, Object.entries(E.MARKING).map(([id, m]) =>
+      h("button.btn.small", { type: "button", "aria-pressed": String(id === st.marking), onclick: () => { st.marking = id; render(); } }, m.label)),
+      h("button.btn.small", { type: "button", style: "margin-left:auto", onclick: () => saveText(`${st.asg}-grades.csv`, E.gradesCsv(sheets, keys, sheetReview(), keyReview())) }, "Download CSV")),
+    h("p.hint", E.MARKING[st.marking].hint, " ", best < total ? `Each student's best ${best} of ${total} questions count, for ${outOf}.` : `All ${total} questions count, for ${outOf}.`, ` ${pass} or more passes.`),
+    note ? h("p.hint", note) : "",
+    unsureSheets || unsureKeys ? h("p.card.sheet-note", pill("Provisional", "warn"), " ",
+      [unsureSheets && `${plural(unsureSheets, "graded sheet is", "graded sheets are")} not confirmed`, unsureKeys && `${unsureKeys} of ${allKeys.length} keys are not confirmed`].filter(Boolean).join("; "), ".") : "",
+    unmatched.length ? h("div.card.sheet-note", pill(`${unmatched.length} not graded`, "warn"), " The number on these sheets is in no group: ",
+      h("div.sheet-chips", unmatched.map((u) => h("span", `${u.number || "no number"} `, sheetLink(u.id))))) : "",
+    h("div.stats.grade-stats", stat(s.pass, `pass${share(s.pass)}`), stat(s.fail, `fail${share(s.fail)}`), stat(s.mean.toFixed(1), "mean"), stat(s.median.toFixed(1), "median")),
+    gradeHistogram(s, pass),
+    groupBars(s.groups),
+    h("details.card", { "data-key": "grades-table" }, h("summary", h("strong", "Every student")),
+      h("div.table-scroll", h("table.compare", h("thead", h("tr", ["Number", "Group", "Grade", "Sheet"].map((x) => h("th", x)))),
+        h("tbody", [...students].sort((x, y) => y.grade - x.grade).map((x) => h("tr", h("td", x.number), h("td", groupNo(x.group)),
+          h("td", x.grade.toFixed(2), x.pass ? "" : [" ", pill("fail", "bad")]), h("td", sheetLink(x.id), x.confirmed ? "" : [" ", pill("not confirmed", "warn")]))))))));
+}
+
+// A column per whole grade; a grade is in the column it rounds to.
+function gradeHistogram({ bins, n }, pass) {
+  const most = Math.max(1, ...bins.map((b) => b.length));
+  return h("figure.card.grade-chart", h("figcaption", h("strong", "Students by grade"), " ", h("span.hint", `${n} students, grades rounded`)),
+    h("div.grade-legend.hint", h("span.fail", "fail"), h("span.pass", "pass")),
+    h("div.grade-cols", { role: "list" }, bins.map((b, grade) => h("div.grade-col", { role: "listitem", tabindex: "0", "aria-label": `Grade ${grade}: ${b.length} students`,
+      "data-tip": `Grade ${grade}: ${b.length} ${b.length === 1 ? "student" : "students"}`, style: `--h:${b.length / most}` },
+      h("span.count", b.length ? String(b.length) : ""),
+      h(`span.column.${grade >= pass ? "pass" : "fail"}`),
+      h("span.tick", String(grade))))));
+}
+
+function groupBars(groups) {
+  const total = Object.values(groups).reduce((x, y) => x + y, 0);
+  const rows = { all: "Everyone passes", some: "Some pass", none: "Nobody passes" };
+  return h("figure.card.grade-chart", h("figcaption", h("strong", "Groups"), " ", h("span.hint", `${total} groups, counting the members with a graded sheet`)),
+    h("ul.bars", Object.entries(rows).map(([k, label]) => h("li", h("span.name", label), h("span.bar", { style: `--w:${total ? 100 * groups[k] / total : 0}%` }), h("span.n", String(groups[k]))))));
+}
+
+// ---------- answer sheets: check what the scripts read off each scanned test ----------
+// Each row (the student number, then every question) beside its cut-out of the page,
+// the doubtful ones first; the grader fixes what was misread and confirms the sheet.
+// The images are aligned to one blank sheet, so the layout's boxes fit every page.
+const sheetIds = () => E.sheetIds(st.a.sheets);
+const sheetReview = () => st.a.sheetReview.data;
+const sheetLetters = () => [...(st.a.sheets.layout.letters || "ABCDE")];
+const MARGIN = { x: 70, y: 6 };   // page pixels shown around each cut-out (a row is 45 tall)
+
+function renderSheets(body) {
+  const ids = sheetIds(), done = ids.filter((id) => sheetReview().sheets?.[id]);
+  if (!ids.includes(st.sheet)) st.sheet = E.nextSheet(st.a.sheets, sheetReview(), { by: ctx.login }) || ids[0];
+  body.append(h("p.hint", "Each sheet as the scripts read it, beside the scan. Rows the scripts were unsure of come first. Fix what was misread, then confirm the sheet; what you change is kept apart from the reading."),
+    h("div.row", h("strong", `${done.length} of ${ids.length} confirmed`),
+      h("button.btn.small", { type: "button", onclick: () => saveText(`${st.asg}-answers.csv`, E.sheetsCsv(st.a.sheets, sheetReview())) }, "Download CSV")),
+    ...sheetNotes(),
+    crosscheckCard(),
+    h("div.sheet-chips", ids.map((id) => {
+      const rows = E.sheetRows(st.a.sheets, id, sheetReview()), r = sheetReview().sheets?.[id];
+      const doubts = rows.filter((x) => x.doubts.length).length, wrong = numberProblems(id, rows.find((x) => x.id === "number").value).length;
+      return h("button.btn.small", { type: "button", "aria-pressed": String(id === st.sheet), onclick: () => openSheet(id) },
+        id, " ", wrong ? [pill("⚠ number", "bad"), " "] : null, r ? pill("✓", "ok") : doubts ? pill(String(doubts), "warn") : null);
+    })));
+  if (st.sheet) body.append(sheetCard(st.sheet));
+}
+
+const openSheet = (id) => { st.sheet = id; render(); };
+const numberProblems = (id, number) => E.numberProblems(st.a.sheets, id, number, sheetReview());
+
+// What the staff still have to settle about the test itself (sheets.json `notes`).
+const sheetNotes = () => (st.a.sheets.notes || []).map((n) => h("p.card.sheet-note", pill("To check", "warn"), " ", n));
+
+// The sheets against the roster, from the numbers saved so far: what is left to sort out.
+function crosscheckCard() {
+  const { roster } = st.a.sheets, x = E.crosscheck(st.a.sheets, sheetReview());
+  const link = (id) => h("button.btn.small", { type: "button", onclick: () => openSheet(id) }, id);
+  const parts = [
+    { n: x.outside.length, kind: "bad", label: "not in the roster", hint: "Sheets whose number is no student's: misread, or written wrong.",
+      list: () => x.outside.map((o) => h("li", o.number || "no number", " ", link(o.id))) },
+    { n: x.repeated.length, kind: "bad", label: "on several sheets", hint: "Numbers read on more than one sheet: at least one is wrong, or a page was scanned twice.",
+      list: () => x.repeated.map((r) => h("li", r.number, " ", r.ids.flatMap((id) => [link(id), " "]))) },
+    { n: x.missing.length, kind: "warn", label: "enrolled without a sheet", hint: "Absent from the test, unless their number was misread above.",
+      list: () => x.missing.map((n) => h("li", n)) },
+  ].filter((p) => p.n);
+  return h("details.card.sheet-check", { "data-key": "crosscheck" },
+    h("summary", h("strong", "Crosscheck"), " ", roster ? `${sheetIds().length} sheets, ${roster.length} students ` : "no roster to check against ",
+      parts.length ? parts.flatMap((p) => [pill(`${p.n} ${p.label}`, p.kind), " "]) : roster ? pill("all match", "ok") : null),
+    roster ? null : h("p.hint", "Export the sheets with --roster to check the numbers against the course's students."),
+    parts.flatMap((p) => [h("p", h("strong", `${p.n} ${p.label}. `), h("span.hint", p.hint)), h("ul", p.list())]));
+}
+
+// What the grader set on a sheet and has not confirmed yet: {row id: value}.
+const sheetEdits = (id) => (st.sheetEdits ||= {})[id] ||= {};
+
+function sheetCard(id) {
+  const s = st.a.sheets.sheets[id], layout = st.a.sheets.layout, review = sheetReview().sheets?.[id];
+  const edits = sheetEdits(id);
+  // `base`: the value saved before (the reading, or a confirmed correction).
+  const rows = E.sheetRows(st.a.sheets, id, sheetReview()).map((r) => ({ ...r, base: r.value, value: r.id in edits ? edits[r.id] : r.value }));
+  const url = sheetImage(s.image);
+  // The box and some of the page around it, dimmed: students also write beside the bubbles.
+  const crop = (box, dx = MARGIN.x, dy = MARGIN.y) => {
+    const [pw, ph] = layout.page;
+    const [x0, y0, x1, y1] = [Math.max(0, box[0] - dx), Math.max(0, box[1] - dy), Math.min(pw, box[2] + dx), Math.min(ph, box[3] + dy)];
+    const w = x1 - x0, hh = y1 - y0, pc = (a, b) => `${a / b * 100}%`;
+    const img = h("img", { alt: "" });
+    img.style.cssText = `width:${pc(pw, w)};left:${pc(-x0, w)};top:${pc(-y0, hh)}`;
+    url.then((u) => { img.src = u; }, () => { img.alt = "image not found"; });
+    const focus = h("div.sheet-focus");
+    focus.style.cssText = `left:${pc(box[0] - x0, w)};top:${pc(box[1] - y0, hh)};width:${pc(box[2] - box[0], w)};height:${pc(box[3] - box[1], hh)}`;
+    const div = h("button.sheet-crop", { type: "button", title: "See the whole sheet", onclick: () => wholeSheet(id, box) }, img, focus);
+    div.style.aspectRatio = `${w} / ${hh}`;
+    div.style.width = `${Math.min(100, w / (layout.header[2] - layout.header[0] + 2 * MARGIN.x) * 100)}%`;   // one scale for every crop
+    return div;
+  };
+  const set = (r, v) => { if (v === r.base) delete edits[r.id]; else edits[r.id] = v; render(); };
+  const problems = (r, value = r.value) => r.id === "number" ? numberProblems(id, value) : [];
+  // Students the number may be, one digit away and with no sheet: only offered, the scan decides.
+  const near = (r) => problems(r).length ? E.nearNumbers(st.a.sheets, r.value, sheetReview()) : [];
+  const row = (r) => h(`div.sheet-row${problems(r).length ? ".bad" : r.doubts.length ? ".doubt" : ""}`,
+    h("div.sheet-label", h("strong", r.id === "number" ? "Number" : r.id.toUpperCase()), r.value !== r.read ? h("div.hint", `read: ${r.read || "blank"}`) : null),
+    crop(r.box),
+    h("div.sheet-edit", r.id === "number" ? numberEdit(r, set) : letterEdit(r, set),
+      r.written ? writtenHint(r.written) : null,
+      problems(r).map((p) => h("div.sheet-outside", { role: "alert" }, `⚠ ${p}`)),
+      near(r).length ? h("div.hint", "One digit away, with no sheet: ", near(r).flatMap((n) => [h("button.btn.small", { type: "button", onclick: () => set(r, n) }, n), " "])) : null,
+      h("div", r.doubts.map((d) => pill(d, "warn")), " ", r.id === "number" ? numberHint(r.number) : columnsHint(r.columns))));
+  // Placed by the saved number, so the row stays put while it is being corrected.
+  const flagged = (r) => r.doubts.length || problems(r, r.base).length || problems(r).length;
+  const doubtful = rows.filter(flagged), sure = rows.filter((r) => !flagged(r));
+  const confirm = async (by) => {
+    setStatus("evalStatus", by ? `Confirming ${id}…` : `Reopening ${id}…`);
+    try {
+      st.a.sheetReview = await E.confirmSheet(st.io, st.asg, id, E.sheetCorrections(rows), by,
+        `${by ? "Confirm" : "Reopen"} answer sheet ${id} of ${st.asg} by ${ctx.login}`);
+      delete st.sheetEdits[id];
+      if (by) st.sheet = E.nextSheet(st.a.sheets, sheetReview(), { from: id }) || id;
+      setStatus("evalStatus", by ? `Confirmed ${id}.` : `Reopened ${id}.`, "ok");
+    } catch (e) { setStatus("evalStatus", e.message, "bad"); }
+    render();
+  };
+  return h("div.card.sheet",
+    h("div.row", h("h3", id),
+      review ? pill(`confirmed by ${review.by}`, "ok") : null,
+      Object.keys(edits).length ? pill("unsaved changes", "warn") : null,
+      h("button.btn.small", { type: "button", style: "margin-left:auto", onclick: () => wholeSheet(id) }, "Whole sheet")),
+    h("div.sheet-row.head", h("div"), crop(layout.header, MARGIN.x, 0), h("div")),
+    doubtful.map(row),
+    doubtful.length && sure.length ? h("p.hint.sheet-divider", "Read without doubt") : null,
+    sure.map(row),
+    h("div.row",
+      h("button.btn.primary", { type: "button", onclick: () => confirm(ctx.login) }, review ? "Confirm again" : "Confirm sheet"),
+      review ? h("button.btn", { type: "button", onclick: () => confirm(null) }, "Reopen") : null));
+}
+
+// The whole page in a dialog, scrolled to a row's box if given, which is outlined.
+function wholeSheet(id, box) {
+  const { page } = st.a.sheets.layout, pc = (a, b) => `${a / b * 100}%`;
+  const img = h("img", { alt: `Sheet ${id}` }), mark = box && h("div.sheet-mark");
+  if (box) mark.style.cssText = `left:${pc(box[0], page[0])};top:${pc(box[1], page[1])};width:${pc(box[2] - box[0], page[0])};height:${pc(box[3] - box[1], page[1])}`;
+  const whole = h("div.sheet-whole", img, mark);
+  whole.style.aspectRatio = `${page[0]} / ${page[1]}`;
+  sheetImage(st.a.sheets.sheets[id].image).then((u) => { img.src = u; }, (e) => { whole.replaceChildren(h("p.hint", `Couldn't read the page: ${e.message}`)); });
+  dialog(id, whole);
+  mark?.scrollIntoView({ block: "center" });
+}
+
+// A question's answer: letters toggled on and off (none is blank, several are kept as read).
+function letterEdit(r, set, letters = sheetLetters()) {
+  return h("div.sheet-letters", letters.map((l) => h("button.btn.small", { type: "button", "aria-pressed": String(r.value.includes(l)),
+    onclick: () => set(r, letters.filter((x) => x === l ? !r.value.includes(l) : r.value.includes(x)).join("")) }, l)));
+}
+// What the student wrote beside the bubbles, and the letters the reading takes from it.
+function writtenHint({ text, adds, note }) {
+  return h("div.sheet-written", h("span.hint", "written: "), h("q", text),
+    h("span.hint", adds ? ` marks ${[...adds].join(", ")}` : " marks nothing"), note ? h("div.hint", note) : null);
+}
+function columnsHint(columns) {
+  const names = st.a.sheets.layout.columns;
+  const marked = columns.map((c, i) => c && `${names[i]}: ${c}`).filter(Boolean);
+  return marked.length > 1 ? h("span.hint", marked.join(" · ")) : null;
+}
+function numberEdit(r, set) {
+  return h("input.sheet-number", { value: r.value, inputMode: "numeric", "aria-label": "Student number",
+    onchange: (e) => set(r, e.target.value.trim()) });
+}
+function numberHint(n) {
+  const conf = n.confidence?.length ? ` (${n.confidence.map((c) => c == null ? "?" : Math.round(c * 100) + "%").join(" ")})` : "";
+  return h("span.hint", `bubbles: ${/\d/.test(n.bubbles || "") ? n.bubbles : "none"} · handwriting: ${n.handwritten || "unread"}${conf}`);
+}
+
+// A page image, kept in this browser by its blob (a new export is a new blob).
+function sheetImage(file) {
+  const sha = st.a.sheetImages[file];
+  if (!sha) return Promise.reject(new Error(`${file} is not in ${E.sheetsDir(st.asg)}`));
+  return st.pdf[`sheet:${sha}`] ||= kept(`${ctx.org}/sheetimg:${sha}`, () => ghRaw(ctx.token, `/repos/${ctx.org}/${E.EVAL_REPO}/contents/${encodeURI(`${E.sheetsDir(st.asg)}/${file}`)}`))
+    .then((buf) => URL.createObjectURL(new Blob([buf], { type: "image/jpeg" })));
+}
+
+function saveText(name, text) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 // ---------- tasks: claim a group, so no one else grades it ----------
@@ -510,21 +839,11 @@ function compareView(g, other, x, aspect) {
   };
   const show = (m) => dismissedBy(g, stretchKey(aspect, other, m)) ? gone(m) : stretch(m);
   const list = h("div", "Loading…");
-  const dlg = h("dialog.eval-cmp-dialog",
-    h("div.row", h("h3", `${g.data.group || st.group} ↔ ${other}`),
-      h("button.btn", { type: "button", style: "margin-left:auto", onclick: () => dlg.close() }, "Close")),
+  dialog(`${g.data.group || st.group} ↔ ${other}`,
     h("p", x.why),
     h("p.hint", h("span.eval-tok-same", "Highlighted"), " tokens are the same in both, ", h("span.eval-tok-renamed", "underlined"),
       " ones are names changed the same way throughout (hover for the other side's). Comments count word by word. Left is theirs, right is ", other, "'s."),
     list);
-  dlg.addEventListener("close", () => dlg.remove());
-  // A click on the backdrop (outside the box) closes it.
-  dlg.addEventListener("click", (e) => {
-    const r = dlg.getBoundingClientRect();
-    if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dlg.close();
-  });
-  document.body.append(dlg);
-  dlg.showModal();
   const ms = [...(x.matches || [])].sort((p, q) => p.path.localeCompare(q.path) || p.start - q.start);
   Promise.all(ms.map((m) => Promise.resolve(show(m)).catch((e) => h("p.hint", `${m.path}:${m.start}-${m.end}: couldn't read it (${e.message})`))))
     .then((els) => {
@@ -869,7 +1188,7 @@ function treeOf(repo, ref) {
 // has it; a file none has is new.
 async function sourcesOf(d) {
   const key = `base:${st.asg}:${d.repo}`;
-  st.code[key] ||= Promise.all((st.a.checklist.base || []).map(async (src) => {
+  st.code[key] ||= Promise.all((st.a.checklist?.base || []).map(async (src) => {
     if (src.path) {
       const tree = await treeOf(E.EVAL_REPO, "HEAD"), pre = src.path.replace(/\/?$/, "/"), files = new Map();
       for (const [k, v] of tree) if (k.startsWith(pre)) files.set(k.slice(pre.length), v);
@@ -886,7 +1205,7 @@ async function baseOf(d, path) {
   return null;
 }
 async function changesOf(d, path) {
-  const hasBase = !!st.a.checklist.base?.length;
+  const hasBase = !!st.a.checklist?.base?.length;
   const base = hasBase ? await baseOf(d, path) : null;
   const [mine, given] = await Promise.all([fileAt(d.repo, d.commit, path), base ? fileAt(base.repo, base.ref, base.prefix + path) : null]);
   if (mine == null) throw new Error("not in the repository at this commit");
