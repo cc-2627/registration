@@ -25,6 +25,9 @@ claims/<project>.json             who is grading which group, for every part of 
   keys/                           what each group should have answered in a test (optional)
     keys.json                     the proposed answers and where each comes from
     review.json                   what the staff settled
+  assumptions/                    what was taken for granted and has to be checked (optional)
+    assumptions.json              each assumption, why, and who should check it
+    review.json                   what they answered
 ```
 
 An assignment may hold only `sheets/` and `keys/` (a test with no checklist): the
@@ -260,6 +263,24 @@ between marking rules (exact match, partial credit); it only changes what is sho
 `best`: only each student's best that many questions count, equally, scaled to
 `outOf`. `note` is shown on the tab. A sheet whose number is in no group's name has
 no key, so it is listed as not graded.
+
+## assumptions/
+
+What was assumed while preparing an assignment's evaluation (by a script, by Claude or
+by the staff) and somebody has to check. `assumptions.json` is written outside bedel:
+
+```json
+{ "items": [ { "id": "pass-mark", "who": "the course's teacher", "title": "The pass mark",
+               "assumed": "what was taken for granted", "why": "", "effect": "what changes if it's wrong",
+               "see": [ { "tab": "keys", "id": "<group>/q1", "label": "g01 Q1" } ] } ] }
+```
+
+The **Assumptions** tab lists them under who has to check them. `id` is stable: the
+answer is kept under it. `see`, optional, links to a key, a sheet (`"tab": "sheets"`)
+or the grades (`"tab": "grades"`). The Grades tab says how many are not checked.
+
+`review.json` is the page's: `{ "items": { "<id>": { "answer": "right | change", "note",
+"by", "at" } } }`. An answer is a record: whoever keeps the keys and settings applies it.
 
 ## sheets/
 

@@ -58,6 +58,7 @@ const TABS = [
   { id: "sheets", label: "Answer sheets", render: renderSheets, when: (a) => !!a.sheets },
   { id: "keys", label: "Answer keys", render: renderKeys, when: (a) => !!a.keys },
   { id: "grades", label: "Grades", render: renderGrades, when: (a) => !!a.sheets && !!a.keys },
+  { id: "assumptions", label: "Assumptions", render: renderAssumptions, when: (a) => !!a.assumptions },
 ];
 const shows = (t) => !!st.a && (t.when ? t.when(st.a) : !!st.a.checklist);
 
@@ -324,6 +325,47 @@ function keyEvidence(group, question, p) {
   return box;
 }
 
+// ---------- assumptions: what was taken for granted and somebody has to check ----------
+// Where an item's `see` leads: a tab that can be linked to is one entry here.
+const SEE = {
+  keys: (id) => { st.keyView = "all"; openKey(id); },
+  sheets: (id) => openSheet(id),
+  grades: () => render(),
+};
+const seeButton = ({ tab, id, label }) => h("button.btn.small", { type: "button", onclick: () => { st.tab = tab; SEE[tab](id); scrollTo(0, 0); } }, label || id);
+const assumptionReview = () => st.a.assumptionReview.data;
+const openAssumptionCount = () => st.a.assumptions ? E.openAssumptions(st.a.assumptions, assumptionReview()).length : 0;
+
+function renderAssumptions(body) {
+  const { assumptions } = st.a, total = assumptions.items.length;
+  body.append(
+    h("p.hint", "What was assumed while preparing this, for somebody to check. An answer is only recorded here: the keys and grades change when someone applies it."),
+    h("p", h("strong", `${total - openAssumptionCount()} of ${total} checked`)),
+    ...E.assumptionsByWho(assumptions).flatMap(([who, items]) => [h("h3", `For ${who}`), ...items.map(assumptionCard)]));
+}
+
+function assumptionCard(item) {
+  const saved = assumptionReview().items?.[item.id], notes = (st.assumptionNotes ||= {});
+  const answer = async (answer, by = ctx.login) => {
+    setStatus("evalStatus", "Saving…");
+    try {
+      st.a.assumptionReview = await E.answerAssumption(st.io, st.asg, item.id, { answer, note: notes[item.id] ?? saved?.note }, by,
+        `${by ? `Answer (${answer})` : "Reopen"} the ${st.asg} assumption ${item.id}, by ${ctx.login}`);
+      delete notes[item.id];
+      setStatus("evalStatus", by ? "Saved." : "Reopened.", "ok");
+    } catch (e) { return setStatus("evalStatus", e.message, "bad"); }
+    render();
+  };
+  const line = (label, text) => text ? h("p", h("strong", `${label}: `), withCode(text)) : null;
+  return h("div.card.assumption", { id: `assumption-${item.id}` },
+    h("div.row", h("h4", item.title), saved ? pill(`${E.ANSWERS[saved.answer]?.done || saved.answer}, says ${saved.by}`, E.ANSWERS[saved.answer]?.kind) : pill("not checked", "warn")),
+    line("Assumed", item.assumed), line("Why", item.why), line("If it's wrong", item.effect),
+    item.see?.length ? h("div.sheet-chips", item.see.map(seeButton)) : null,
+    h("textarea.wide", { rows: 1, "aria-label": `Note on: ${item.title}`, placeholder: "Note (needed to change it: what should it be?)", value: notes[item.id] ?? saved?.note ?? "", oninput: (e) => { notes[item.id] = e.target.value; } }),
+    h("div.row", Object.entries(E.ANSWERS).map(([id, a]) => h("button.btn.small", { type: "button", "aria-pressed": String(saved?.answer === id), onclick: () => answer(id) }, a.label)),
+      saved ? h("button.btn.small", { type: "button", onclick: () => answer(null, null) }, "Reopen") : null));
+}
+
 // ---------- grades: what the answers and the keys come to so far ----------
 // Worked out on the page from the readings and the keys as they stand. The switch only
 // changes how they are shown: nothing is saved.
@@ -343,6 +385,8 @@ function renderGrades(body) {
       h("button.btn.small", { type: "button", style: "margin-left:auto", onclick: () => saveText(`${st.asg}-grades.csv`, E.gradesCsv(sheets, keys, sheetReview(), keyReview())) }, "Download CSV")),
     h("p.hint", E.MARKING[st.marking].hint, " ", best < total ? `Each student's best ${best} of ${total} questions count, for ${outOf}.` : `All ${total} questions count, for ${outOf}.`, ` ${pass} or more passes.`),
     note ? h("p.hint", note) : "",
+    openAssumptionCount() ? h("p.card.sheet-note", pill("To check", "warn"), ` These grades rest on ${plural(openAssumptionCount(), "assumption", "assumptions")} nobody has checked. `,
+      h("button.btn.small", { type: "button", onclick: () => go("assumptions") }, "See them")) : "",
     unsureSheets || unsureKeys ? h("p.card.sheet-note", pill("Provisional", "warn"), " ",
       [unsureSheets && `${plural(unsureSheets, "graded sheet is", "graded sheets are")} not confirmed`, unsureKeys && `${unsureKeys} of ${allKeys.length} keys are not confirmed`].filter(Boolean).join("; "), ".") : "",
     unmatched.length ? h("div.card.sheet-note", pill(`${unmatched.length} not graded`, "warn"), " The number on these sheets is in no group: ",

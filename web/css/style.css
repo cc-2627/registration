@@ -399,6 +399,9 @@ label.inline { display: inline; }
 .sheet-divider { margin: .8rem 0 .2rem; }
 @media (max-width: 800px) { .sheet-row { grid-template-columns: 1fr; } }
 /* Answer keys: each group's expected answers to a test, with the evidence inline. */
+.assumption h4 { margin: 0; }
+.assumption p { margin: .4rem 0; }
+.assumption .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .key-flag { background: #c4001a; color: #fff; border-radius: 8px; padding: .7rem .9rem; margin: 0 0 .75rem; }   /* the same in both themes: it must stand out */
 .key-flag .sheet-chips { margin: .5rem 0 0; }
 .key-list { margin: .75rem 0; max-height: 18rem; overflow-y: auto; }

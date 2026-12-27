@@ -124,11 +124,12 @@ export function githubIO(gh, token, org, repo = EVAL_REPO, kept = (key, make) =>
 // An assignment may be only answer sheets or keys (a test read by the akindi scripts):
 // then it has no checklist and only the tabs about sheets show.
 export async function loadAssignment(io, name, { onStart, onGroup } = {}) {
-  const [checklist, tags, review, claims, listing, undelivered, sheets, sheetReview, sheetFiles, keys, keyReview] = await Promise.all([
+  const [checklist, tags, review, claims, listing, undelivered, sheets, sheetReview, sheetFiles, keys, keyReview, assumptions, assumptionReview] = await Promise.all([
     io.get(`${name}/checklist.json`), io.get(`${name}/tags.json`), io.get(`${name}/review.json`), io.get(claimsPath(name)),
     io.list(`${name}/groups`), io.get(`${name}/undelivered.json`),
     io.get(`${name}/${SHEETS}/sheets.json`), io.get(`${name}/${SHEETS}/review.json`), io.list(`${name}/${SHEETS}`),
     io.get(`${name}/${KEYS}/keys.json`), io.get(`${name}/${KEYS}/review.json`),
+    io.get(`${name}/${ASSUMPTIONS}/assumptions.json`), io.get(`${name}/${ASSUMPTIONS}/review.json`),
   ]);
   if (!checklist && !sheets && !keys) throw new Error(`There is no ${name}/checklist.json in the evaluation repository.`);
   const files = listing.filter((f) => f.type === "file" && f.name.endsWith(".json"));
@@ -140,6 +141,9 @@ export async function loadAssignment(io, name, { onStart, onGroup } = {}) {
     // A test's answer keys per group: proposed (keys.json) and what the staff settled.
     keys: keys?.data || null,
     keyReview: keyReview || { data: { groups: {} }, sha: null },
+    // What was assumed along the way, and what the staff answered to each.
+    assumptions: assumptions?.data || null,
+    assumptionReview: assumptionReview || { data: { items: {} }, sha: null },
     sheetReview: sheetReview || { data: { sheets: {} }, sha: null },
     sheetImages: Object.fromEntries(sheetFiles.filter((f) => f.sha).map((f) => [f.name, f.sha])),
     tags: tags || { data: { tags: [] }, sha: null },
@@ -180,6 +184,33 @@ export async function setClaim(io, asg, group, by, message) {
     if (by && cur && cur.by !== by) throw new Error(`${cur.by} claimed ${group} meanwhile.`);
     if (by) data.claims[group] = { by, at: new Date().toISOString() }; else delete data.claims[group];
   }, message, { claims: {} });
+}
+
+// ---------- assumptions ----------
+// <assignment>/assumptions/: assumptions.json, what was taken for granted and somebody has
+// to check, written outside bedel; and review.json, the answers: {items: {id: {answer,
+// note, by, at}}}. An answer is a record for whoever acts on it: it changes nothing else.
+export const ASSUMPTIONS = "assumptions";
+// What can be answered: a new answer is one entry here.
+export const ANSWERS = {
+  right: { label: "It's right", done: "right", kind: "ok" },
+  change: { label: "Change it", done: "to change", kind: "bad", needsNote: true },
+};
+export const openAssumptions = (list, review) => list.items.filter((i) => !review?.items?.[i.id]);
+// The items by who has to check them, in the order they first appear: [[who, items]].
+export function assumptionsByWho(list) {
+  const by = new Map();
+  for (const i of list.items) by.set(i.who, [...(by.get(i.who) || []), i]);
+  return [...by];
+}
+// One item's answer, laid over the freshest review.json. No `by` reopens it.
+export async function answerAssumption(io, asg, id, { answer, note }, by, message) {
+  if (by && !ANSWERS[answer]) throw new Error("Pick an answer first.");
+  if (by && ANSWERS[answer].needsNote && !note?.trim()) throw new Error("Say in the note what it should be instead.");
+  return updateShared(io, `${asg}/${ASSUMPTIONS}/review.json`, (data) => {
+    data.items ||= {};
+    if (by) data.items[id] = { answer, note: note?.trim() || "", by, at: new Date().toISOString() }; else delete data.items[id];
+  }, message, { items: {} });
 }
 
 // ---------- answer keys ----------

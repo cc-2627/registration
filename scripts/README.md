@@ -961,6 +961,8 @@ and how, which you run from a Claude Code session in a clone of that repository:
    behind each, for the staff to settle. `node scripts/test_keys.mjs` tests it.
 8. **Grades** of a test with both: pass and fail counts, a histogram and the groups, under
    each marking rule. `node scripts/test_grades.mjs` tests them.
+9. **Assumptions** made while preparing any of it (`<assignment>/assumptions/`), for the
+   right person to check. `node scripts/test_assumptions.mjs` tests it.
 
 To try the page on your own machine, signed in with your `gh` login instead of a token:
 `python3 scripts/dev_server.py ORG/registration`. With `--offline --local FOLDER` it reads
