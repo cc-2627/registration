@@ -398,10 +398,21 @@ function renderGrades(body) {
     h("div.card", h("strong", "Every way of marking"),
       h("div.table-scroll", h("table.compare.plain", h("thead", h("tr", ["", "Pass", "Fail", "Mean", "Median"].map((x) => h("th", x)))),
         h("tbody", rules.map((r) => { const t = E.gradeSummary(byRule[r], outOf); return h("tr", h("td", E.MARKING[r].label), [t.pass, t.fail, t.mean.toFixed(1), t.median.toFixed(1)].map((x) => h("td", String(x)))); }))))),
+    questionsCard(E.questionStats(result, keys), keys),
     h("details.card", { "data-key": "grades-table" }, h("summary", h("strong", "Every student")),
       h("div.table-scroll", h("table.compare", h("thead", h("tr", ["Number", "Group", ...rules.map((r) => E.MARKING[r].label), "Sheet"].map((x) => h("th", x)))),
         h("tbody", [...students].sort((x, y) => y.grade - x.grade).map((x) => h("tr", h("td", x.number), h("td", groupNo(x.group)),
           rules.map((r) => { const g = gradeOf[r].get(x.id); return h("td", g.grade.toFixed(2), g.pass ? "" : [" ", pill("fail", "bad")]); }), h("td", sheetLink(x.id), x.confirmed ? "" : [" ", pill("not confirmed", "warn")]))))))));
+}
+
+// Which questions tell students apart, under the marking rule that is chosen.
+function questionsCard(stats, keys) {
+  const percent = (x) => `${Math.round(100 * x)}%`, signed = (x) => x === null ? "–" : (x < 0 ? "−" : "") + Math.abs(x).toFixed(2);
+  return h("details.card", { "data-key": "question-stats" }, h("summary", h("strong", "Questions")),
+    h("p.hint", `Marked with "${E.MARKING[st.marking].label}". "Separates" says whether students who do well on the rest of the test also do well on this question: from −1 to 1, near 0 it says nothing about them, and 0.3 or more is usually called good. With about 100 students it can be off by 0.2 either way, so take it as a rough guide. A question that doesn't separate may have a wrong key: check that first.`),
+    h("div.table-scroll", h("table.compare.plain", h("thead", h("tr", ["Question", "Fully right", "Average credit", "Separates", ""].map((x) => h("th", x)))),
+      h("tbody", stats.map((q) => h("tr", h("td", { title: keys.questions[q.id].text || "" }, q.id.toUpperCase()), h("td", percent(q.full)), h("td", q.mean.toFixed(2)), h("td", signed(q.separates)),
+        h("td", q.flags.flatMap((f) => [pill(f.label, f.tone), " "]))))))));
 }
 
 // A column per whole grade; a grade is in the column it rounds to.

@@ -38,6 +38,14 @@ assert(s.bins.length === 21 && s.bins[20].length === 1 && s.bins[0][0].id === "p
 assert(s.groups.all === 1 && s.groups.some === 0 && s.groups.none === 1, "groups");
 assert(E.gradeSummary({ students: [] }, 20).mean === 0, "no students");
 
+const taken = (...marks) => ({ students: marks.map(([q1, q2, q3]) => ({ marks: { q1, q2, q3 } })) });
+const stats = E.questionStats(taken([1, 1, 1], [1, 0.5, 1], [0, 0, 1], [0, 0, 1]), keys), flags = (i) => stats[i].flags.map((f) => f.label).join();
+assert(stats[1].full === 0.25 && stats[1].mean === 0.375 && stats[1].n === 4, "questions: fully right, average credit");
+assert(stats[0].separates > 0.9 && flags(0) === "separates well", "questions: goes with the rest of the test");
+assert(stats[2].separates === null && flags(2) === "very easy", "questions: everyone right separates nobody");
+assert(E.questionStats(taken([1, 0, 0], [0, 1, 1]), keys)[0].separates < -0.9, "questions: the weak do better");
+assert(E.questionStats({ students: [] }, keys).length === 0, "questions: no students");
+
 const csv = E.gradesCsv(sheets, keys, fixed, noKeys).trim().split("\n");
 assert(csv[0] === "sheet,number,group,exact,partial,any,confirmed_by" && csv[2] === "p2,12,g1_11_12,10.00,15.00,20.00," && csv[3] === "p3,12,g1_11_12,20.00,20.00,20.00,ana", "CSV with every rule");
 process.exit(failed ? 1 : 0);

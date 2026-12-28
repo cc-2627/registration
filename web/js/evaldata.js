@@ -401,7 +401,7 @@ export const MARKING = {
 export const gradingOf = (keys) => ({ best: Object.keys(keys.questions).length, outOf: 20, pass: 9.5, ...keys.grading });
 const groupOfNumber = (keys) => new Map(Object.keys(keys.groups).flatMap((g) => g.split("_").slice(1).map((n) => [n, g])));
 
-// {students: [{id, number, group, grade, pass, confirmed}], unmatched: [{id, number}]}, in sheet
+// {students: [{id, number, group, marks: {question: mark}, grade, pass, confirmed}], unmatched: [{id, number}]}, in sheet
 // order; unmatched are the sheets whose number is in no group, which have no key to go by.
 export function testGrades(sheets, keys, sheetReview, keyReview, rule) {
   const { best, outOf, pass } = gradingOf(keys), groups = groupOfNumber(keys), students = [], unmatched = [];
@@ -409,13 +409,13 @@ export function testGrades(sheets, keys, sheetReview, keyReview, rule) {
     const v = Object.fromEntries(sheetRows(sheets, id, sheetReview).map((r) => [r.id, r.value]));
     const number = v[NUMBER], group = groups.get(number);
     if (!group) { unmatched.push({ id, number }); continue; }
-    const marks = Object.keys(keys.groups[group]).map((q) => {
+    const marks = Object.fromEntries(Object.keys(keys.groups[group]).map((q) => {
       const { key, also } = keyOf(keys, `${group}/${q}`, keyReview);
-      return MARKING[rule].mark(new Set(v[q] || ""), new Set(key), new Set(also));
-    });
-    const sum = marks.sort((x, y) => y - x).slice(0, best).reduce((x, y) => x + y, 0);
+      return [q, MARKING[rule].mark(new Set(v[q] || ""), new Set(key), new Set(also))];
+    }));
+    const sum = Object.values(marks).sort((x, y) => y - x).slice(0, best).reduce((x, y) => x + y, 0);
     const grade = Math.max(0, Math.round(sum / best * outOf * 1e6) / 1e6);   // thirds add up to a hair under; penalties stop at 0
-    students.push({ id, number, group, grade, pass: grade >= pass, confirmed: !!sheetReview?.sheets?.[id] });
+    students.push({ id, number, group, marks, grade, pass: grade >= pass, confirmed: !!sheetReview?.sheets?.[id] });
   }
   return { students, unmatched };
 }
@@ -436,6 +436,36 @@ export function gradeSummary({ students }, outOf) {
   for (const p of by.values()) groups[p.every(Boolean) ? "all" : p.some(Boolean) ? "some" : "none"]++;
   const pass = students.filter((s) => s.pass).length;
   return { n, pass, fail: n - pass, mean: n ? grades.reduce((x, y) => x + y, 0) / n : 0, median: n ? (n % 2 ? grades[mid] : (grades[mid - 1] + grades[mid]) / 2) : 0, bins, groups };
+}
+
+// How two lists of numbers go together, -1 to 1; null when either never changes.
+function correlation(xs, ys) {
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, mx = mean(xs), my = mean(ys);
+  const dot = (a, ma, b, mb) => a.reduce((t, x, i) => t + (x - ma) * (b[i] - mb), 0);
+  const spread = Math.sqrt(dot(xs, mx, xs, mx) * dot(ys, my, ys, my));
+  return spread > 1e-9 ? dot(xs, mx, ys, my) / spread : null;
+}
+
+// What stands out about a question: a new remark is one entry here. The limits are rules of thumb.
+export const QUESTION_FLAGS = [
+  { label: "separates well", tone: "ok", when: (q) => q.separates !== null && q.separates >= 0.3 },
+  { label: "doesn't separate", tone: "bad", when: (q) => q.separates !== null && q.separates < 0.1 },
+  { label: "very hard", tone: "warn", when: (q) => q.full < 0.2 },
+  { label: "very easy", tone: "warn", when: (q) => q.full > 0.9 },
+];
+
+// How each question did, in the test's order: [{id, n, full, mean, separates, flags}]. `full`: the
+// share of students with the whole question; `mean`: the average mark; `separates`: how the mark goes
+// with the student's marks on all their other questions, the ones outside their best included.
+export function questionStats({ students }, keys) {
+  return Object.keys(keys.questions).flatMap((id) => {
+    const took = students.filter((s) => id in s.marks), n = took.length;
+    if (!n) return [];
+    const marks = took.map((s) => s.marks[id]);
+    const rest = took.map((s) => Object.values(s.marks).reduce((x, y) => x + y, 0) - s.marks[id]);
+    const q = { id, n, full: marks.filter((m) => m === 1).length / n, mean: marks.reduce((x, y) => x + y, 0) / n, separates: correlation(marks, rest) };
+    return [{ ...q, flags: QUESTION_FLAGS.filter((f) => f.when(q)) }];
+  });
 }
 
 // Every sheet's grade under each rule: sheet, number, group, one column per rule, confirmed_by.
