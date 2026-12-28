@@ -370,7 +370,7 @@ export function sheetsCsv(sheets, review = {}) {
 
 // ---------- a test's grades: the sheets' answers against each group's keys ----------
 // How a question is marked: a new rule is one entry here. `mark` gets the letters the
-// student marked and the key's (sets), and gives 0 to 1. Letters in `also` never count.
+// student marked and the key's (sets), and gives at most 1; below 0 is a penalty.
 const sameSet = (x, y) => x.size === y.size && [...x].every((l) => y.has(l));
 const exactMark = (got, key, also) => {
   const less = (s) => new Set([...s].filter((l) => !also.has(l)));
@@ -384,6 +384,15 @@ export const MARKING = {
       if (!key.size) return exactMark(got, key, also);
       const right = [...got].filter((l) => key.has(l)).length, wrong = [...got].filter((l) => !key.has(l) && !also.has(l)).length;
       return Math.max(0, right - wrong) / key.size;
+    },
+  },
+  any: {
+    label: "Any right letter", hint: "One right letter earns the whole question, whatever else is marked; only an accepted one, half; only wrong ones take half a question away. E alone (none of the above) counts as blank until someone reads what the student wrote.",
+    mark: (got, key, also) => {
+      const has = (s) => [...got].some((l) => s.has(l));
+      if (!got.size) return key.size ? 0 : 1;
+      if (sameSet(got, new Set("E"))) return 0;
+      return has(key) ? 1 : has(also) ? 0.5 : -0.5;
     },
   },
 };
@@ -405,11 +414,14 @@ export function testGrades(sheets, keys, sheetReview, keyReview, rule) {
       return MARKING[rule].mark(new Set(v[q] || ""), new Set(key), new Set(also));
     });
     const sum = marks.sort((x, y) => y - x).slice(0, best).reduce((x, y) => x + y, 0);
-    const grade = Math.round(sum / best * outOf * 1e6) / 1e6;   // thirds add up to a hair under
+    const grade = Math.max(0, Math.round(sum / best * outOf * 1e6) / 1e6);   // thirds add up to a hair under; penalties stop at 0
     students.push({ id, number, group, grade, pass: grade >= pass, confirmed: !!sheetReview?.sheets?.[id] });
   }
   return { students, unmatched };
 }
+
+// The same under every rule: {rule: testGrades(…)}, all with the same students in the same order.
+export const gradesByRule = (...test) => Object.fromEntries(Object.keys(MARKING).map((rule) => [rule, testGrades(...test, rule)]));
 
 // What the grades look like together. `bins[n]`: the students whose grade rounds to n.
 // Groups count by how many of their members with a sheet pass.
@@ -428,8 +440,8 @@ export function gradeSummary({ students }, outOf) {
 
 // Every sheet's grade under each rule: sheet, number, group, one column per rule, confirmed_by.
 export function gradesCsv(sheets, keys, sheetReview, keyReview) {
-  const rules = Object.keys(MARKING), by = rules.map((r) => testGrades(sheets, keys, sheetReview, keyReview, r));
-  const grade = by.map((g) => new Map(g.students.map((s) => [s.id, s])));
+  const by = gradesByRule(sheets, keys, sheetReview, keyReview), rules = Object.keys(by);
+  const grade = Object.values(by).map((g) => new Map(g.students.map((s) => [s.id, s])));
   const rows = sheetIds(sheets).map((id) => {
     const s = grade[0].get(id);
     return [id, s ? s.number : sheetNumber(sheets, id, sheetReview), s?.group || "", ...grade.map((g) => g.get(id)?.grade.toFixed(2) ?? ""), sheetReview?.sheets?.[id]?.by || ""];

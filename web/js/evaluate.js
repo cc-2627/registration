@@ -372,7 +372,8 @@ function assumptionCard(item) {
 function renderGrades(body) {
   const { sheets, keys } = st.a, { best, outOf, pass, note } = E.gradingOf(keys);
   st.marking ||= Object.keys(E.MARKING)[0];
-  const result = E.testGrades(sheets, keys, sheetReview(), keyReview(), st.marking), { students, unmatched } = result, s = E.gradeSummary(result, outOf);
+  const byRule = E.gradesByRule(sheets, keys, sheetReview(), keyReview()), result = byRule[st.marking], { students, unmatched } = result, s = E.gradeSummary(result, outOf);
+  const rules = Object.keys(byRule), gradeOf = Object.fromEntries(rules.map((r) => [r, new Map(byRule[r].students.map((x) => [x.id, x]))]));
   const total = Object.keys(keys.questions).length, plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const sheetLink = (id) => h("button.btn.small", { type: "button", onclick: () => { st.tab = "sheets"; openSheet(id); } }, id);
   const unsureSheets = students.filter((x) => !x.confirmed).length;
@@ -394,10 +395,13 @@ function renderGrades(body) {
     h("div.stats.grade-stats", stat(s.pass, `pass${share(s.pass)}`), stat(s.fail, `fail${share(s.fail)}`), stat(s.mean.toFixed(1), "mean"), stat(s.median.toFixed(1), "median")),
     gradeHistogram(s, pass),
     groupBars(s.groups),
+    h("div.card", h("strong", "Every way of marking"),
+      h("div.table-scroll", h("table.compare.plain", h("thead", h("tr", ["", "Pass", "Fail", "Mean", "Median"].map((x) => h("th", x)))),
+        h("tbody", rules.map((r) => { const t = E.gradeSummary(byRule[r], outOf); return h("tr", h("td", E.MARKING[r].label), [t.pass, t.fail, t.mean.toFixed(1), t.median.toFixed(1)].map((x) => h("td", String(x)))); }))))),
     h("details.card", { "data-key": "grades-table" }, h("summary", h("strong", "Every student")),
-      h("div.table-scroll", h("table.compare", h("thead", h("tr", ["Number", "Group", "Grade", "Sheet"].map((x) => h("th", x)))),
+      h("div.table-scroll", h("table.compare", h("thead", h("tr", ["Number", "Group", ...rules.map((r) => E.MARKING[r].label), "Sheet"].map((x) => h("th", x)))),
         h("tbody", [...students].sort((x, y) => y.grade - x.grade).map((x) => h("tr", h("td", x.number), h("td", groupNo(x.group)),
-          h("td", x.grade.toFixed(2), x.pass ? "" : [" ", pill("fail", "bad")]), h("td", sheetLink(x.id), x.confirmed ? "" : [" ", pill("not confirmed", "warn")]))))))));
+          rules.map((r) => { const g = gradeOf[r].get(x.id); return h("td", g.grade.toFixed(2), g.pass ? "" : [" ", pill("fail", "bad")]); }), h("td", sheetLink(x.id), x.confirmed ? "" : [" ", pill("not confirmed", "warn")]))))))));
 }
 
 // A column per whole grade; a grade is in the column it rounds to.

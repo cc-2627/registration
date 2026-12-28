@@ -253,7 +253,7 @@ again without losing what the staff settled.
 
 With `sheets/` too, the **Grades** tab marks each student's answers against their
 group's keys: a histogram, how many pass, and how the groups did. A click switches
-between marking rules (exact match, partial credit); it only changes what is shown.
+between marking rules (exact match, partial credit, any right letter); it only changes what is shown.
 `keys.json` may set how the test is graded, here with the defaults:
 
 ```json
